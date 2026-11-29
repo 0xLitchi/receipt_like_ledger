@@ -502,7 +502,7 @@ function formatDiffYen(diff) {
 }
 
 function pickHeroFontSize() {
-  return 18;
+  return 22;
 }
 
 // ============================================================================
