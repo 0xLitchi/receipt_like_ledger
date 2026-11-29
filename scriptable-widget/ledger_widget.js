@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.1.0 */
+/* LEDGER_WIDGET_MODULE v1.1.1 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 小号 (2×2) 桌面小组件
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME
  */
 
-const WIDGET_VERSION = '1.1.0';
+const WIDGET_VERSION = '1.1.1';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -502,7 +502,7 @@ function formatDiffYen(diff) {
 }
 
 function pickHeroFontSize() {
-  return 22;
+  return 30;
 }
 
 // ============================================================================
@@ -932,7 +932,7 @@ function renderSmallWidget({ summary, cfg, meta = {} }) {
   const amountText = amountRow.addText(amountStr);
   amountText.font = monoFont(pickHeroFontSize(amountStr));
   amountText.lineLimit = 1;
-  amountText.minimumScaleFactor = 0.55;
+  amountText.minimumScaleFactor = 0.5;
   if (summary.kind === 'expense') {
     amountText.textColor = col(HEX.expense);
   } else if (summary.kind === 'income') {
