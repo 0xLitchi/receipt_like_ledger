@@ -501,13 +501,8 @@ function formatDiffYen(diff) {
   return '¥0.00';
 }
 
-function pickHeroFontSize(amountText) {
-  const len = String(amountText || '').length;
-  if (len <= 8) return 25; // -¥328.00
-  if (len <= 10) return 22; // -¥1,286.50
-  if (len <= 11) return 20; // -¥12,860.50
-  if (len <= 12) return 18; // -¥128,600.50
-  return 16;
+function pickHeroFontSize() {
+  return 18;
 }
 
 // ============================================================================
@@ -913,7 +908,7 @@ function renderSmallWidget({ summary, cfg, meta = {} }) {
   pill.setPadding(2, 6, 2, 6);
 
   const catText = pill.addText(summary.displayCategory);
-  catText.font = uiFont(12);
+  catText.font = uiFont(14);
   catText.textColor = col(HEX.black);
   catText.lineLimit = 1;
   catText.minimumScaleFactor = 0.7;

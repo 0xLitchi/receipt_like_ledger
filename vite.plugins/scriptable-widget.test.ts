@@ -186,17 +186,15 @@ describe('scriptable-widget/ledger_widget.js', () => {
     }
   });
 
-  it('formats signed amounts with +/- signs and bumps hero font sizes by 2pt', () => {
+  it('formats signed amounts with +/- signs and uses 18pt hero font size', () => {
     expect(widget.formatSignedYen(287.95, 'expense')).toBe('-¥287.95');
     expect(widget.formatSignedYen(15000, 'income')).toBe('+¥15,000.00');
     expect(widget.formatSignedYen(0, 'expense')).toBe('¥0.00');
     expect(widget.formatSignedYen(0, 'neutral')).toBe('¥0.00');
 
-    expect(widget.pickHeroFontSize('-¥287.95')).toBe(25);
-    expect(widget.pickHeroFontSize('-¥1,286.50')).toBe(22);
-    expect(widget.pickHeroFontSize('+¥15,000.00')).toBe(20);
-    expect(widget.pickHeroFontSize('-¥128,600.50')).toBe(18);
-    expect(widget.pickHeroFontSize('-¥1,286,000.50')).toBe(16);
+    expect(widget.pickHeroFontSize('-¥287.95')).toBe(18);
+    expect(widget.pickHeroFontSize('-¥1,286.50')).toBe(18);
+    expect(widget.pickHeroFontSize('+¥15,000.00')).toBe(18);
   });
 
   it('renders small widget with concentric rounded corners, centered title, signed amount, and +2pt label/amount fonts', () => {
@@ -414,8 +412,8 @@ describe('scriptable-widget/ledger_widget.js', () => {
       const heroNode = texts.find((t) => t.text === '-¥287.95');
       const diffNode = texts.find((t) => t.text === '+¥29.95');
 
-      expect(catNode?.font?.size).toBe(12);
-      expect(heroNode?.font?.size).toBe(25);
+      expect(catNode?.font?.size).toBe(14);
+      expect(heroNode?.font?.size).toBe(18);
       expect(diffNode?.font?.size).toBe(12);
     } finally {
       Object.assign(globals, prev);
