@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.0.0 */
+/* LEDGER_WIDGET_MODULE v1.1.0 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 小号 (2×2) 桌面小组件
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME
  */
 
-const WIDGET_VERSION = '1.0.0';
+const WIDGET_VERSION = '1.1.0';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -486,6 +486,14 @@ function formatYen(amount) {
   return `¥${formatNumber(amount, 2)}`;
 }
 
+function formatSignedYen(amount, kind = 'neutral') {
+  const val = round2(Math.abs(Number(amount) || 0));
+  if (val === 0) return '¥0.00';
+  if (kind === 'expense') return `-¥${formatNumber(val, 2)}`;
+  if (kind === 'income') return `+¥${formatNumber(val, 2)}`;
+  return `¥${formatNumber(val, 2)}`;
+}
+
 function formatDiffYen(diff) {
   const val = round2(diff);
   if (val > 0) return `+¥${formatNumber(val, 2)}`;
@@ -494,12 +502,12 @@ function formatDiffYen(diff) {
 }
 
 function pickHeroFontSize(amountText) {
-  const len = amountText.length;
-  if (len <= 7) return 23; // ¥328.00
-  if (len <= 9) return 20; // ¥1,286.50
-  if (len <= 10) return 18; // ¥12,860.50
-  if (len <= 11) return 16; // ¥128,600.50
-  return 14;
+  const len = String(amountText || '').length;
+  if (len <= 8) return 25; // -¥328.00
+  if (len <= 10) return 22; // -¥1,286.50
+  if (len <= 11) return 20; // -¥12,860.50
+  if (len <= 12) return 18; // -¥128,600.50
+  return 16;
 }
 
 // ============================================================================
@@ -619,93 +627,207 @@ function buildMockTransactions(category, now = new Date()) {
 }
 
 // ============================================================================
-// 6. Platinum 像素窗口绘图（DrawContext）
+// 6. Platinum 同心圆角像素窗口绘图（DrawContext）
 // ============================================================================
 
-function drawPlatinumWindowBg(width = 340, height = 340) {
-  const dc = new DrawContext();
-  dc.size = new Size(width, height);
-  dc.opaque = true;
-  dc.respectScreenScale = false;
+const SHELL_FAMILIES = new Set(['small', 'medium', 'large', 'extraLarge']);
 
-  // 外围桌面灰（平滑衔接 iOS 小组件圆角）
-  dc.setFillColor(col(HEX.g400));
-  dc.fillRect(new Rect(0, 0, width, height));
+function getWidgetCanvasMetrics(family = 'small') {
+  let screenW = 390;
+  let screenH = 844;
+  try {
+    if (typeof Device !== 'undefined' && typeof Device.screenSize === 'function') {
+      const s = Device.screenSize();
+      if (s && s.width && s.height) {
+        screenW = Math.min(s.width, s.height);
+        screenH = Math.max(s.width, s.height);
+      }
+    }
+  } catch {
+    // 回退标准 iPhone 尺寸
+  }
 
-  const m = 16;
-  const shadowOffset = 4;
-  const winW = width - m * 2 - shadowOffset;
-  const winH = height - m * 2 - shadowOffset;
+  const isPad = screenW >= 744;
+  const isMaxPhone = !isPad && screenW >= 428;
+  const isPro16Phone = !isPad && screenW >= 400 && screenW < 428;
+  const isCompactPhone = !isPad && screenW <= 375;
 
-  // 经典 2pt 硬黑阴影
-  dc.setFillColor(col(HEX.black));
-  dc.fillRect(new Rect(m + shadowOffset, m + shadowOffset, winW, winH));
+  const smallSide = isMaxPhone ? 170 : isPro16Phone ? 162 : isCompactPhone ? 155 : 158;
+  const medW = isMaxPhone ? 364 : isPro16Phone ? 344 : isCompactPhone ? 329 : isPad ? 330 : 338;
+  const largeH = isMaxPhone ? 382 : isPro16Phone ? 366 : isCompactPhone ? 345 : 354;
 
-  // 窗口外框（1pt 实线黑框）
-  dc.setFillColor(col(HEX.black));
-  dc.fillRect(new Rect(m, m, winW, winH));
-
-  // 窗口灰底
-  const b = 2;
-  dc.setFillColor(col(HEX.g400));
-  dc.fillRect(new Rect(m + b, m + b, winW - b * 2, winH - b * 2));
-
-  // 左/上高光斜角（Platinum 3D bevel）
-  dc.setFillColor(col(HEX.white));
-  dc.fillRect(new Rect(m + b, m + b, winW - b * 2, 2));
-  dc.fillRect(new Rect(m + b, m + b, 2, winH - b * 2));
-
-  // 右/下暗部斜角
-  dc.setFillColor(col(HEX.g600));
-  dc.fillRect(new Rect(m + b, m + winH - b - 2, winW - b * 2, 2));
-  dc.fillRect(new Rect(m + winW - b - 2, m + b, 2, winH - b * 2));
-
-  return dc.getImage();
+  if (family === 'medium') return { w: medW, h: smallSide, smallSide };
+  if (family === 'large') return { w: medW, h: largeH, smallSide };
+  if (family === 'extraLarge') {
+    const xlW = isPad ? (screenH >= 1194 ? 715 : 680) : 680;
+    const xlH = isPad ? (screenH >= 1194 ? 360 : 345) : 354;
+    return { w: xlW, h: xlH, smallSide };
+  }
+  return { w: smallSide, h: smallSide, smallSide };
 }
 
-function drawCloseBoxImage() {
-  const s = 22;
-  const dc = new DrawContext();
-  dc.size = new Size(s, s);
-  dc.opaque = true;
-  dc.respectScreenScale = false;
-
-  dc.setFillColor(col(HEX.black));
-  dc.fillRect(new Rect(0, 0, s, s));
-
-  dc.setFillColor(col(HEX.g200));
-  dc.fillRect(new Rect(2, 2, s - 4, s - 4));
-
-  dc.setFillColor(col(HEX.white));
-  dc.fillRect(new Rect(2, 2, s - 4, 2));
-  dc.fillRect(new Rect(2, 2, 2, s - 4));
-
-  dc.setFillColor(col(HEX.g600));
-  dc.fillRect(new Rect(2, s - 4, s - 4, 2));
-  dc.fillRect(new Rect(s - 4, 2, 2, s - 4));
-
-  return dc.getImage();
+function getWidgetOuterRadius(smallSidePt) {
+  let major = 26;
+  try {
+    if (typeof Device !== 'undefined' && typeof Device.systemVersion === 'function') {
+      const parsed = parseInt(String(Device.systemVersion() || '').split('.')[0], 10);
+      if (Number.isFinite(parsed) && parsed > 0) major = parsed;
+    }
+  } catch {
+    // 忽略
+  }
+  // iOS 26+ 桌面小组件圆角约为小号边长的 16.8%（~27-30pt）；iOS 18 及以前约为 ~22pt
+  if (major >= 26) {
+    return Math.round(smallSidePt * 0.168);
+  }
+  return Math.round(Math.min(23, smallSidePt * 0.14));
 }
 
-function drawTitlebarStripesImage(widthPt = 24, heightPt = 10) {
-  const scale = 2;
-  const w = Math.max(8, Math.round(widthPt * scale));
-  const h = Math.max(8, Math.round(heightPt * scale));
+function getPlatinumShellMetrics(family = 'small') {
+  const { w, h, smallSide } = getWidgetCanvasMetrics(family);
+  const widgetRadius = getWidgetOuterRadius(smallSide);
+  const outerMargin = 7;
+  const shadowOffset = 2;
+  const frameInset = 5;
+  const outerRadius = Math.max(8, widgetRadius - outerMargin);
+  const bodyRadius = Math.max(5, outerRadius - frameInset);
+  const padLeft = outerMargin + frameInset; // 12
+  const padRight = outerMargin + shadowOffset + frameInset; // 14
+  const padBottom = outerMargin + shadowOffset + frameInset; // 14
+  const padTop = outerMargin + 4; // 11
+  const titlebarHeight = 14;
+  const titleCenterY = padTop + titlebarHeight / 2; // 18
+  const titleInsetX = outerRadius >= 20 ? 10 : 8;
+
+  return {
+    w,
+    h,
+    widgetRadius,
+    outerMargin,
+    shadowOffset,
+    frameInset,
+    outerRadius,
+    bodyRadius,
+    padTop,
+    padLeft,
+    padBottom,
+    padRight,
+    titlebarHeight,
+    titleCenterY,
+    titleInsetX,
+  };
+}
+
+function fillRoundedRect(dc, x, y, w, h, radius, hexColor) {
+  if (w <= 0 || h <= 0) return;
+  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
+  const path = new Path();
+  path.addRoundedRect(new Rect(x, y, w, h), r, r);
+  dc.setFillColor(col(hexColor));
+  dc.addPath(path);
+  dc.fillPath();
+}
+
+function drawPlatinumWindowBg(metrics) {
+  const {
+    w,
+    h,
+    outerMargin,
+    shadowOffset,
+    outerRadius,
+    padLeft,
+    padRight,
+    titleCenterY,
+    titleInsetX,
+  } = metrics;
+
   const dc = new DrawContext();
   dc.size = new Size(w, h);
   dc.opaque = true;
-  dc.respectScreenScale = false;
+  dc.respectScreenScale = true;
 
+  // 外围桌面灰（平滑衔接 iOS 小组件圆角）
   dc.setFillColor(col(HEX.g400));
   dc.fillRect(new Rect(0, 0, w, h));
 
-  // 经典 Mac OS 8/9 水平双色条纹（白/深灰交替）
-  for (let y = 0; y < h; y += 4) {
-    dc.setFillColor(col(HEX.white));
-    dc.fillRect(new Rect(0, y, w, 2));
-    if (y + 2 < h) {
+  const winW = w - outerMargin * 2 - shadowOffset;
+  const winH = h - outerMargin * 2 - shadowOffset;
+
+  // 经典 2pt 同心圆角硬黑阴影
+  fillRoundedRect(
+    dc,
+    outerMargin + shadowOffset,
+    outerMargin + shadowOffset,
+    winW,
+    winH,
+    outerRadius,
+    HEX.black
+  );
+
+  // 窗口外框（1pt 实线黑框）
+  fillRoundedRect(dc, outerMargin, outerMargin, winW, winH, outerRadius, HEX.black);
+
+  // 左/上 1pt 白色高光斜角（Platinum 3D bevel）
+  fillRoundedRect(
+    dc,
+    outerMargin + 1,
+    outerMargin + 1,
+    winW - 2,
+    winH - 2,
+    Math.max(0, outerRadius - 1),
+    HEX.white
+  );
+
+  // 右/下 1pt 暗灰斜角
+  fillRoundedRect(
+    dc,
+    outerMargin + 2,
+    outerMargin + 2,
+    winW - 3,
+    winH - 3,
+    Math.max(0, outerRadius - 2),
+    HEX.g600
+  );
+
+  // 窗口灰底
+  fillRoundedRect(
+    dc,
+    outerMargin + 2,
+    outerMargin + 2,
+    winW - 4,
+    winH - 4,
+    Math.max(0, outerRadius - 2),
+    HEX.g400
+  );
+
+  // 标题栏左侧关闭方块（10×10pt，避让顶部左圆角）
+  const cbSize = 10;
+  const cbX = padLeft + titleInsetX;
+  const cbY = Math.round(titleCenterY - cbSize / 2);
+  dc.setFillColor(col(HEX.black));
+  dc.fillRect(new Rect(cbX, cbY, cbSize, cbSize));
+  dc.setFillColor(col(HEX.g200));
+  dc.fillRect(new Rect(cbX + 1, cbY + 1, cbSize - 2, cbSize - 2));
+  dc.setFillColor(col(HEX.white));
+  dc.fillRect(new Rect(cbX + 1, cbY + 1, cbSize - 2, 1));
+  dc.fillRect(new Rect(cbX + 1, cbY + 1, 1, cbSize - 2));
+  dc.setFillColor(col(HEX.g600));
+  dc.fillRect(new Rect(cbX + 1, cbY + cbSize - 2, cbSize - 2, 1));
+  dc.fillRect(new Rect(cbX + cbSize - 2, cbY + 1, 1, cbSize - 2));
+
+  // 经典 Mac OS 8/9 水平双色条纹（整行绘制，标题徽章居中覆盖其上以保证绝对居中）
+  const stripeLeft = cbX + cbSize + 4;
+  const stripeRight = w - padRight - titleInsetX;
+  const stripeW = stripeRight - stripeLeft;
+  if (stripeW > 0) {
+    const pairs = 4;
+    const stripeTop = Math.round(titleCenterY - pairs);
+    for (let i = 0; i < pairs; i++) {
+      const y = stripeTop + i * 2;
+      dc.setFillColor(col(HEX.white));
+      dc.fillRect(new Rect(stripeLeft, y, stripeW, 1));
       dc.setFillColor(col(HEX.stripeDark));
-      dc.fillRect(new Rect(0, y + 2, w, 2));
+      dc.fillRect(new Rect(stripeLeft, y + 1, stripeW, 1));
     }
   }
 
@@ -716,55 +838,53 @@ function drawTitlebarStripesImage(widthPt = 24, heightPt = 10) {
 // 7. 多尺寸组件渲染与分发（Style B: Platinum 像素窗口）
 // ============================================================================
 
-const SHELL_SPECS = {
-  small: { bgW: 340, bgH: 340, leftStripe: 14, rightStripe: 28 },
-  medium: { bgW: 720, bgH: 340, leftStripe: 68, rightStripe: 86 },
-  large: { bgW: 720, bgH: 740, leftStripe: 68, rightStripe: 86 },
-  extraLarge: { bgW: 1120, bgH: 740, leftStripe: 140, rightStripe: 158 },
-};
-
 function createPlatinumWidgetShell(titleText, webUrl, family = 'small') {
-  const spec = SHELL_SPECS[family] || SHELL_SPECS.small;
+  const shellFamily = SHELL_FAMILIES.has(family) ? family : 'small';
+  const m = getPlatinumShellMetrics(shellFamily);
   const widget = new ListWidget();
   widget.backgroundColor = col(HEX.g400);
-  widget.backgroundImage = drawPlatinumWindowBg(spec.bgW, spec.bgH);
-  widget.setPadding(12, 12, 14, 14);
+  widget.backgroundImage = drawPlatinumWindowBg(m);
+  widget.setPadding(m.padTop, m.padLeft, m.padBottom, m.padRight);
 
   if (webUrl) {
     widget.url = webUrl;
   }
 
-  // 顶部 Platinum 标题栏
+  // 顶部 Platinum 标题栏：左右等宽安全留白 + 双侧弹性 Spacer，确保标题绝对居中
   const titlebar = widget.addStack();
   titlebar.layoutHorizontally();
   titlebar.centerAlignContent();
-  titlebar.spacing = 4;
+  titlebar.size = new Size(0, m.titlebarHeight);
+  const titleSafeInset = m.titleInsetX + 12;
+  titlebar.setPadding(0, titleSafeInset, 0, titleSafeInset);
 
-  const closeImg = titlebar.addImage(drawCloseBoxImage());
-  closeImg.imageSize = new Size(10, 10);
+  titlebar.addSpacer();
 
-  const leftStripe = titlebar.addImage(drawTitlebarStripesImage(spec.leftStripe, 9));
-  leftStripe.imageSize = new Size(spec.leftStripe, 9);
+  const titleBadge = titlebar.addStack();
+  titleBadge.layoutHorizontally();
+  titleBadge.centerAlignContent();
+  titleBadge.backgroundColor = col(HEX.g400);
+  titleBadge.setPadding(1, 5, 1, 5);
 
-  const titleLabel = titlebar.addText(titleText);
+  const titleLabel = titleBadge.addText(titleText);
   titleLabel.font = monoFont(10);
   titleLabel.textColor = col(HEX.black);
   titleLabel.lineLimit = 1;
-  titleLabel.minimumScaleFactor = 0.75;
+  titleLabel.minimumScaleFactor = 0.72;
+  titleLabel.centerAlignText();
 
-  const rightStripe = titlebar.addImage(drawTitlebarStripesImage(spec.rightStripe, 9));
-  rightStripe.imageSize = new Size(spec.rightStripe, 9);
+  titlebar.addSpacer();
 
-  widget.addSpacer(5);
+  widget.addSpacer(3);
 
-  // 内部白底黑框面板
+  // 内部白底黑框同心圆角面板（弧度与外框及 iOS 桌面小组件严格匹配）
   const body = widget.addStack();
   body.layoutVertically();
   body.backgroundColor = col(HEX.white);
   body.borderColor = col(HEX.black);
   body.borderWidth = 1;
-  body.cornerRadius = 0;
-  body.setPadding(8, 8, 8, 8);
+  body.cornerRadius = m.bodyRadius;
+  body.setPadding(9, 10, 9, 10);
 
   return { widget, body };
 }
@@ -789,11 +909,11 @@ function renderSmallWidget({ summary, cfg, meta = {} }) {
   pill.backgroundColor = col(HEX.lav);
   pill.borderColor = col(HEX.hl);
   pill.borderWidth = 1;
-  pill.cornerRadius = 0;
-  pill.setPadding(2, 5, 2, 5);
+  pill.cornerRadius = 4;
+  pill.setPadding(2, 6, 2, 6);
 
   const catText = pill.addText(summary.displayCategory);
-  catText.font = uiFont(10);
+  catText.font = uiFont(12);
   catText.textColor = col(HEX.black);
   catText.lineLimit = 1;
   catText.minimumScaleFactor = 0.7;
@@ -808,8 +928,8 @@ function renderSmallWidget({ summary, cfg, meta = {} }) {
 
   body.addSpacer();
 
-  // 中央主金额（本月汇总）
-  const amountStr = formatYen(summary.currentTotal);
+  // 中央主金额（本月汇总，含正负号）
+  const amountStr = formatSignedYen(summary.currentTotal, summary.kind);
   const amountRow = body.addStack();
   amountRow.layoutHorizontally();
   amountRow.centerAlignContent();
@@ -852,7 +972,7 @@ function renderSmallWidget({ summary, cfg, meta = {} }) {
 
   const diffStr = formatDiffYen(summary.diff);
   const diffText = diffRow.addText(diffStr);
-  diffText.font = monoFont(10);
+  diffText.font = monoFont(12);
   diffText.lineLimit = 1;
   diffText.minimumScaleFactor = 0.65;
   diffText.rightAlignText();
@@ -884,17 +1004,18 @@ function renderPlaceholderWidget(family, label, { summary, cfg }) {
   pill.backgroundColor = col(HEX.lav);
   pill.borderColor = col(HEX.hl);
   pill.borderWidth = 1;
+  pill.cornerRadius = 4;
   pill.setPadding(2, 6, 2, 6);
 
   const badge = pill.addText(`${label} 组件预留入口`);
-  badge.font = uiFont(10);
+  badge.font = uiFont(12);
   badge.textColor = col(HEX.black);
   badge.lineLimit = 1;
 
   body.addSpacer(8);
 
   const info = body.addText(
-    `当前分类：${summary.displayCategory}  本月 ${formatYen(summary.currentTotal)}（较${summary.prevMonthLabel} ${formatDiffYen(summary.diff)}）`
+    `当前分类：${summary.displayCategory}  本月 ${formatSignedYen(summary.currentTotal, summary.kind)}（较${summary.prevMonthLabel} ${formatDiffYen(summary.diff)}）`
   );
   info.font = uiFont(10);
   info.textColor = col(HEX.g800);
@@ -934,14 +1055,15 @@ function renderAccessoryWidget(family, { summary, cfg }) {
   const webUrl = buildWebAppUrl(cfg);
   if (webUrl) widget.url = webUrl;
 
+  const signedAmount = formatSignedYen(summary.currentTotal, summary.kind);
   if (family === 'accessoryInline') {
-    widget.addText(`${summary.displayCategory} ${formatYen(summary.currentTotal)}`);
+    widget.addText(`${summary.displayCategory} ${signedAmount}`);
   } else {
     const title = widget.addText(summary.displayCategory);
-    title.font = uiFont(10);
+    title.font = uiFont(12);
     title.lineLimit = 1;
-    const val = widget.addText(formatYen(summary.currentTotal));
-    val.font = monoFont(13);
+    const val = widget.addText(signedAmount);
+    val.font = monoFont(15);
     val.lineLimit = 1;
     val.minimumScaleFactor = 0.6;
   }
@@ -968,17 +1090,18 @@ function renderWidgetByFamily(family, ctx) {
 }
 
 function renderStatusWidget(titleText, heading, message, webUrl, family = 'small') {
-  const shellFamily = SHELL_SPECS[family] ? family : 'small';
+  const shellFamily = SHELL_FAMILIES.has(family) ? family : 'small';
   const { widget, body } = createPlatinumWidgetShell(titleText, webUrl, shellFamily);
 
   const pill = body.addStack();
   pill.backgroundColor = col(HEX.lav);
   pill.borderColor = col(HEX.hl);
   pill.borderWidth = 1;
-  pill.setPadding(2, 5, 2, 5);
+  pill.cornerRadius = 4;
+  pill.setPadding(2, 6, 2, 6);
 
   const headText = pill.addText(heading);
-  headText.font = uiFont(10);
+  headText.font = uiFont(12);
   headText.textColor = col(HEX.black);
   headText.lineLimit = 1;
 
@@ -1101,7 +1224,10 @@ const exported = {
   resolveEffectiveMonth,
   buildCategoryMonthlySummary,
   renderWidgetByFamily,
+  getPlatinumShellMetrics,
+  pickHeroFontSize,
   formatYen,
+  formatSignedYen,
   formatDiffYen,
 };
 

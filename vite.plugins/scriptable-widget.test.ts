@@ -15,6 +15,24 @@ interface WidgetSummary {
   kind: 'expense' | 'income' | 'neutral';
 }
 
+interface PlatinumShellMetrics {
+  w: number;
+  h: number;
+  widgetRadius: number;
+  outerMargin: number;
+  shadowOffset: number;
+  frameInset: number;
+  outerRadius: number;
+  bodyRadius: number;
+  padTop: number;
+  padLeft: number;
+  padBottom: number;
+  padRight: number;
+  titlebarHeight: number;
+  titleCenterY: number;
+  titleInsetX: number;
+}
+
 interface WidgetExports {
   WIDGET_VERSION: string;
   WIDGET_RENDERERS: Record<string, unknown>;
@@ -27,7 +45,11 @@ interface WidgetExports {
     cfg: Record<string, unknown>,
     now?: Date
   ) => WidgetSummary;
+  renderWidgetByFamily: (family: string, ctx: Record<string, unknown>) => unknown;
+  getPlatinumShellMetrics: (family?: string) => PlatinumShellMetrics;
+  pickHeroFontSize: (amountText: string) => number;
   formatYen: (amount: number) => string;
+  formatSignedYen: (amount: number, kind?: 'expense' | 'income' | 'neutral') => string;
   formatDiffYen: (diff: number) => string;
 }
 
@@ -161,6 +183,242 @@ describe('scriptable-widget/ledger_widget.js', () => {
 
     for (const key of ['small', 'medium', 'large', 'extraLarge', 'accessoryCircular', 'accessoryRectangular', 'accessoryInline']) {
       expect(typeof widget.WIDGET_RENDERERS[key]).toBe('function');
+    }
+  });
+
+  it('formats signed amounts with +/- signs and bumps hero font sizes by 2pt', () => {
+    expect(widget.formatSignedYen(287.95, 'expense')).toBe('-¥287.95');
+    expect(widget.formatSignedYen(15000, 'income')).toBe('+¥15,000.00');
+    expect(widget.formatSignedYen(0, 'expense')).toBe('¥0.00');
+    expect(widget.formatSignedYen(0, 'neutral')).toBe('¥0.00');
+
+    expect(widget.pickHeroFontSize('-¥287.95')).toBe(25);
+    expect(widget.pickHeroFontSize('-¥1,286.50')).toBe(22);
+    expect(widget.pickHeroFontSize('+¥15,000.00')).toBe(20);
+    expect(widget.pickHeroFontSize('-¥128,600.50')).toBe(18);
+    expect(widget.pickHeroFontSize('-¥1,286,000.50')).toBe(16);
+  });
+
+  it('renders small widget with concentric rounded corners, centered title, signed amount, and +2pt label/amount fonts', () => {
+    class MockColor {
+      hex: string;
+      constructor(hex: string) {
+        this.hex = hex;
+      }
+    }
+    class MockFont {
+      name: string;
+      size: number;
+      constructor(name: string, size: number) {
+        this.name = name;
+        this.size = size;
+      }
+      static systemFont(size: number) {
+        return new MockFont('system', size);
+      }
+      static mediumMonospacedSystemFont(size: number) {
+        return new MockFont('mono', size);
+      }
+    }
+    class MockSize {
+      width: number;
+      height: number;
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+      }
+    }
+    class MockRect {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      constructor(x: number, y: number, width: number, height: number) {
+        this.x = x;
+        this.y = y;
+        this.width = width;
+        this.height = height;
+      }
+    }
+    const roundedPaths: { rect: MockRect; rx: number; ry: number }[] = [];
+    class MockPath {
+      addRoundedRect(rect: MockRect, rx: number, ry: number) {
+        roundedPaths.push({ rect, rx, ry });
+      }
+    }
+    const drawContexts: MockDrawContext[] = [];
+    class MockDrawContext {
+      size = new MockSize(0, 0);
+      opaque = false;
+      respectScreenScale = false;
+      constructor() {
+        drawContexts.push(this);
+      }
+      setFillColor() {}
+      fillRect() {}
+      addPath() {}
+      fillPath() {}
+      getImage() {
+        return { size: this.size };
+      }
+    }
+    interface MockNode {
+      kind: 'stack' | 'text' | 'spacer';
+      text?: string;
+      font?: MockFont;
+      textAlign?: string;
+      cornerRadius?: number;
+      padding?: number[];
+      children?: MockNode[];
+      addStack?: () => MockNode;
+      addText?: (t: string) => MockNode;
+      addSpacer?: (len?: number) => MockNode;
+      layoutHorizontally?: () => void;
+      layoutVertically?: () => void;
+      centerAlignContent?: () => void;
+      centerAlignText?: () => void;
+      rightAlignText?: () => void;
+      setPadding?: (...p: number[]) => void;
+    }
+    function createStack(): MockNode {
+      const node: MockNode = {
+        kind: 'stack',
+        children: [],
+        addStack() {
+          const child = createStack();
+          node.children!.push(child);
+          return child;
+        },
+        addText(text: string) {
+          const t: MockNode = {
+            kind: 'text',
+            text,
+            centerAlignText() {
+              t.textAlign = 'center';
+            },
+            rightAlignText() {
+              t.textAlign = 'right';
+            },
+          };
+          node.children!.push(t);
+          return t;
+        },
+        addSpacer() {
+          const sp: MockNode = { kind: 'spacer' };
+          node.children!.push(sp);
+          return sp;
+        },
+        layoutHorizontally() {},
+        layoutVertically() {},
+        centerAlignContent() {},
+        setPadding(...p: number[]) {
+          node.padding = p;
+        },
+      };
+      return node;
+    }
+    class MockListWidget {
+      root = createStack();
+      backgroundColor?: MockColor;
+      backgroundImage?: unknown;
+      url?: string;
+      refreshAfterDate?: Date;
+      padding?: number[];
+      setPadding(...p: number[]) {
+        this.padding = p;
+      }
+      addStack() {
+        return this.root.addStack!();
+      }
+      addSpacer(len?: number) {
+        return this.root.addSpacer!(len);
+      }
+    }
+
+    const globals = globalThis as Record<string, unknown>;
+    const prev = {
+      Color: globals.Color,
+      Font: globals.Font,
+      Size: globals.Size,
+      Rect: globals.Rect,
+      Path: globals.Path,
+      DrawContext: globals.DrawContext,
+      ListWidget: globals.ListWidget,
+      Device: globals.Device,
+    };
+
+    try {
+      globals.Color = MockColor;
+      globals.Font = MockFont;
+      globals.Size = MockSize;
+      globals.Rect = MockRect;
+      globals.Path = MockPath;
+      globals.DrawContext = MockDrawContext;
+      globals.ListWidget = MockListWidget;
+      globals.Device = {
+        screenSize: () => ({ width: 440, height: 956 }),
+        systemVersion: () => '26.1',
+      };
+
+      const freshWidget = loadWidgetModule();
+      const metrics = freshWidget.getPlatinumShellMetrics('small');
+      expect(metrics.outerRadius).toBe(metrics.widgetRadius - metrics.outerMargin);
+      expect(metrics.bodyRadius).toBe(metrics.outerRadius - metrics.frameInset);
+      expect(metrics.bodyRadius).toBeGreaterThanOrEqual(15);
+
+      const rendered = freshWidget.renderWidgetByFamily('small', {
+        summary: {
+          month: '2026-11',
+          prevMonth: '2026-10',
+          prevMonthLabel: '10月',
+          displayCategory: '杂项/麻将',
+          currentTotal: 287.95,
+          prevTotal: 258.0,
+          diff: 29.95,
+          currentCount: 24,
+          prevCount: 20,
+          kind: 'expense',
+        },
+        cfg: { refreshMinutes: 30 },
+        meta: {},
+      }) as MockListWidget;
+
+      expect(drawContexts.length).toBe(1);
+      expect(drawContexts[0].respectScreenScale).toBe(true);
+      expect(roundedPaths.length).toBeGreaterThanOrEqual(5);
+      expect(roundedPaths[0].rx).toBe(metrics.outerRadius);
+
+      // Titlebar centered with symmetric padding + leading/trailing spacers
+      const titlebar = rendered.root.children![0];
+      expect(titlebar.padding?.[1]).toBe(titlebar.padding?.[3]);
+      expect(titlebar.children?.[0].kind).toBe('spacer');
+      expect(titlebar.children?.[2].kind).toBe('spacer');
+      const titleBadge = titlebar.children?.[1];
+      const titleTextNode = titleBadge?.children?.[0];
+      expect(titleTextNode?.text).toBe('2026-11');
+      expect(titleTextNode?.textAlign).toBe('center');
+
+      // Body uses concentric rounded corner radius
+      const body = rendered.root.children![2];
+      expect(body.cornerRadius).toBe(metrics.bodyRadius);
+
+      // Collect all text nodes inside body
+      const texts: MockNode[] = [];
+      const walk = (n: MockNode) => {
+        if (n.kind === 'text') texts.push(n);
+        for (const c of n.children || []) walk(c);
+      };
+      walk(body);
+
+      const catNode = texts.find((t) => t.text === '杂项/麻将');
+      const heroNode = texts.find((t) => t.text === '-¥287.95');
+      const diffNode = texts.find((t) => t.text === '+¥29.95');
+
+      expect(catNode?.font?.size).toBe(12);
+      expect(heroNode?.font?.size).toBe(25);
+      expect(diffNode?.font?.size).toBe(12);
+    } finally {
+      Object.assign(globals, prev);
     }
   });
 });
