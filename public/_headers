@@ -1,2 +1,6 @@
 /fonts/*
   Cache-Control: public, max-age=2592000
+
+/scriptable-widget/*
+  Content-Type: application/javascript; charset=utf-8
+  Cache-Control: no-cache, no-store, must-revalidate
