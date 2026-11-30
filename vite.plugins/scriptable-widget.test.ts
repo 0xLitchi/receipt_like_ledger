@@ -33,10 +33,24 @@ interface PlatinumShellMetrics {
   titleInsetX: number;
 }
 
+interface LcdShellMetrics {
+  w: number;
+  h: number;
+  widgetRadius: number;
+  casingPad: number;
+  lcdRadius: number;
+  padTop: number;
+  padLeft: number;
+  padBottom: number;
+  padRight: number;
+  contentWidth: number;
+}
+
 interface WidgetExports {
   WIDGET_VERSION: string;
   WIDGET_RENDERERS: Record<string, unknown>;
   run: (loaderConfig?: Record<string, unknown>) => Promise<unknown>;
+  normalizeWidgetTheme: (raw?: string) => string;
   resolveWidgetFamily: (cfg?: Record<string, unknown>, runtimeFamily?: string) => string;
   parseWidgetParameter: (rawParam: string, baseConfig?: Record<string, unknown>) => Record<string, unknown>;
   prevYearMonth: (ym: string) => string;
@@ -47,6 +61,7 @@ interface WidgetExports {
   ) => WidgetSummary;
   renderWidgetByFamily: (family: string, ctx: Record<string, unknown>) => unknown;
   getPlatinumShellMetrics: (family?: string) => PlatinumShellMetrics;
+  getLcdShellMetrics: (family?: string) => LcdShellMetrics;
   pickHeroFontSize: (amountText: string) => number;
   formatYen: (amount: number) => string;
   formatSignedYen: (amount: number, kind?: 'expense' | 'income' | 'neutral') => string;
@@ -74,7 +89,9 @@ describe('scriptable-widget/ledger_widget.js', () => {
     );
     expect(typeof widget.run).toBe('function');
     expect(loaderSource).toContain("const MODULE_SIGNATURE = 'LEDGER_WIDGET_MODULE'");
-    expect(loaderSource).toContain("widgetPath: '/scriptable-widget/ledger_widget.js'");
+    expect(loaderSource).toContain("const WIDGET_PATH = '/scriptable-widget/ledger_widget.js'");
+    expect(loaderSource).toContain("const THEME = 'lcd'");
+    expect(loaderSource).not.toContain('const LOADER_CONFIG');
   });
 
   it('computes current month category summary and negative diff vs last month', () => {
@@ -261,16 +278,18 @@ describe('scriptable-widget/ledger_widget.js', () => {
       }
     }
     interface MockNode {
-      kind: 'stack' | 'text' | 'spacer';
+      kind: 'stack' | 'text' | 'spacer' | 'image';
       text?: string;
       font?: MockFont;
       textAlign?: string;
       cornerRadius?: number;
       padding?: number[];
+      imageSize?: MockSize;
       children?: MockNode[];
       addStack?: () => MockNode;
       addText?: (t: string) => MockNode;
       addSpacer?: (len?: number) => MockNode;
+      addImage?: (img: unknown) => MockNode;
       layoutHorizontally?: () => void;
       layoutVertically?: () => void;
       centerAlignContent?: () => void;
@@ -305,6 +324,11 @@ describe('scriptable-widget/ledger_widget.js', () => {
           const sp: MockNode = { kind: 'spacer' };
           node.children!.push(sp);
           return sp;
+        },
+        addImage() {
+          const im: MockNode = { kind: 'image' };
+          node.children!.push(im);
+          return im;
         },
         layoutHorizontally() {},
         layoutVertically() {},
@@ -415,6 +439,48 @@ describe('scriptable-widget/ledger_widget.js', () => {
       expect(catNode?.font?.size).toBe(14);
       expect(heroNode?.font?.size).toBe(30);
       expect(diffNode?.font?.size).toBe(12);
+
+      // Theme parsing from loader config and parameter override
+      expect(freshWidget.parseWidgetParameter('', { theme: 'lcd' }).theme).toBe('lcd');
+      expect(freshWidget.parseWidgetParameter('餐饮', { theme: 'lcd' }).theme).toBe('lcd');
+      expect(freshWidget.parseWidgetParameter('theme=platinum', { theme: 'lcd' }).theme).toBe('platinum');
+      expect(freshWidget.normalizeWidgetTheme('C')).toBe('lcd');
+
+      // Scheme C (LCD) rendering: concentric LCD bezel, centered month, NO LEDGER·LCD text
+      const lcdMetrics = freshWidget.getLcdShellMetrics('small');
+      expect(lcdMetrics.lcdRadius).toBe(lcdMetrics.widgetRadius - lcdMetrics.casingPad);
+
+      const lcdRendered = freshWidget.renderWidgetByFamily('small', {
+        summary: {
+          month: '2026-11',
+          prevMonth: '2026-10',
+          prevMonthLabel: '10月',
+          displayCategory: '杂项/麻将',
+          currentTotal: 287.95,
+          prevTotal: 258.0,
+          diff: 29.95,
+          currentCount: 24,
+          prevCount: 20,
+          kind: 'expense',
+        },
+        cfg: { refreshMinutes: 30, theme: 'lcd' },
+        meta: {},
+      }) as MockListWidget;
+
+      const lcdTexts: MockNode[] = [];
+      const walkLcd = (n: MockNode) => {
+        if (n.kind === 'text') lcdTexts.push(n);
+        for (const c of n.children || []) walkLcd(c);
+      };
+      walkLcd(lcdRendered.root);
+
+      expect(lcdTexts.some((t) => /LEDGER|LCD/i.test(t.text || ''))).toBe(false);
+      expect(lcdTexts.find((t) => t.text === '2026-11')?.textAlign).toBe('center');
+      expect(lcdTexts.find((t) => t.text === '杂项/麻将')?.font?.size).toBe(14);
+      expect(lcdTexts.find((t) => t.text === '-¥287.95')?.font?.size).toBe(30);
+      expect(lcdTexts.find((t) => t.text === '24笔')).toBeDefined();
+      expect(lcdTexts.find((t) => t.text === '较10月')).toBeDefined();
+      expect(lcdTexts.find((t) => t.text === '+¥29.95')?.font?.size).toBe(12);
     } finally {
       Object.assign(globals, prev);
     }

@@ -6,7 +6,7 @@
  * 小票记账本 (Receipt Like Ledger) — Scriptable 远程加载器 (固定代码)
  *
  * 用途：
- *   只需将本文件复制粘贴进手机端 Scriptable 一次，填写下方 LOADER_CONFIG。
+ *   只需将本文件复制粘贴进手机端 Scriptable 一次，填写下方顶部的常量配置。
  *   之后每次更新并部署 Cloudflare Pages 上的 scriptable-widget/ledger_widget.js，
  *   手机端小组件会自动拉取最新版本执行，无需再次手动粘贴代码。
  *
@@ -22,42 +22,42 @@
  *       category=工资;type=INCOME
  */
 
-const LOADER_VERSION = '1.0.0';
+const LOADER_VERSION = '1.1.0';
 const MODULE_SIGNATURE = 'LEDGER_WIDGET_MODULE';
 
-const LOADER_CONFIG = {
-  // 必填：你的 Cloudflare Pages 部署地址，例如 'https://your-ledger.pages.dev'
-  // 支持直接粘贴带 ?token=xxx 的访问链接（会自动提取 token）
-  baseUrl: '',
-  // 可选：Cloudflare 环境变量 ACCESS_TOKEN（若上面链接已含 ?token= 可留空）
-  accessToken: '',
-  // 可选：管理员会话 token（请求头 X-Admin-Token）
-  adminToken: '',
-  // 可选：管理员密码（请求头 X-Admin-Password）
-  adminPassword: '',
-  // 默认统计分类（在桌面添加小组件时可通过 Parameter 单独覆盖，如直接填：餐饮）
-  category: '杂项/麻将',
-  // 可选：自定义分类徽章展示名
-  label: '',
-  // 默认账本：'ALL'（全部账本）| 'Default' | 具体账本名
-  ledger: 'ALL',
-  // 可选：成员过滤：'ALL' | 具体成员名
-  member: 'ALL',
-  // 默认月份：'CURRENT'（当前自然月）| 'LATEST'（最新有数据月份）| 'YYYY-MM'
-  month: 'CURRENT',
-  // 明细类型：'ALL'（默认，按类目净额自动识别收支）| 'EXPENSE' | 'INCOME'
-  type: 'ALL',
-  // 组件尺寸：'AUTO'（自动识别桌面组件尺寸）| 'small' | 'medium' | 'large' | 'extraLarge'
-  family: 'AUTO',
-  // Cloudflare Pages 上托管的远程组件路径（默认无需修改）
-  widgetPath: '/scriptable-widget/ledger_widget.js',
-  // 拉取远程脚本超时时间（秒）
-  fetchTimeoutSeconds: 8,
-  // 是否每次运行都检查远程最新代码（true = 总是拉最新，失败回退本地缓存；false = 按 cacheTTLMinutes 复用）
-  alwaysFetchLatest: true,
-  // 仅当 alwaysFetchLatest 为 false 时生效：本地代码缓存有效期（分钟）
-  cacheTTLMinutes: 60,
-};
+// 必填：你的 Cloudflare Pages 部署地址，例如 'https://your-ledger.pages.dev'
+// 支持直接粘贴带 ?token=xxx 的访问链接（会自动提取 token）
+const BASE_URL = '';
+// 可选：Cloudflare 环境变量 ACCESS_TOKEN（若上面链接已含 ?token= 可留空）
+const ACCESS_TOKEN = '';
+// 可选：管理员会话 token（请求头 X-Admin-Token）
+const ADMIN_TOKEN = '';
+// 可选：管理员密码（请求头 X-Admin-Password）
+const ADMIN_PASSWORD = '';
+// 默认统计分类（在桌面添加小组件时可通过 Parameter 单独覆盖，如直接填：餐饮）
+const CATEGORY = '杂项/麻将';
+// 可选：自定义分类徽章展示名
+const LABEL = '';
+// 默认账本：'ALL'（全部账本）| 'Default' | 具体账本名
+const LEDGER = 'ALL';
+// 可选：成员过滤：'ALL' | 具体成员名
+const MEMBER = 'ALL';
+// 默认月份：'CURRENT'（当前自然月）| 'LATEST'（最新有数据月份）| 'YYYY-MM'
+const MONTH = 'CURRENT';
+// 明细类型：'ALL'（默认，按类目净额自动识别收支）| 'EXPENSE' | 'INCOME'
+const TYPE = 'ALL';
+// 组件尺寸：'AUTO'（自动识别桌面组件尺寸）| 'small' | 'medium' | 'large' | 'extraLarge'
+const FAMILY = 'AUTO';
+// 视觉主题：'lcd'（复古 LCD 掌机，方案 C）| 'platinum'（经典 Mac OS 8/9 窗口）
+const THEME = 'lcd';
+// Cloudflare Pages 上托管的远程组件路径（默认无需修改）
+const WIDGET_PATH = '/scriptable-widget/ledger_widget.js';
+// 拉取远程脚本超时时间（秒）
+const FETCH_TIMEOUT_SECONDS = 8;
+// 是否每次运行都检查远程最新代码（true = 总是拉最新，失败回退本地缓存；false = 按 CACHE_TTL_MINUTES 复用）
+const ALWAYS_FETCH_LATEST = true;
+// 仅当 ALWAYS_FETCH_LATEST 为 false 时生效：本地代码缓存有效期（分钟）
+const CACHE_TTL_MINUTES = 60;
 
 // ============================================================================
 // 1. 地址规范化与缓存路径
@@ -219,12 +219,12 @@ async function presentFallbackError(title, message) {
 
 async function main() {
   const paramBase = extractParamBaseUrl(args.widgetParameter);
-  const cleanBase = normalizeBaseUrl(paramBase || LOADER_CONFIG.baseUrl);
+  const cleanBase = normalizeBaseUrl(paramBase || BASE_URL);
 
   if (!cleanBase) {
     await presentFallbackError(
       'Loader 未配置',
-      '请先在 ledger_widget_loader.js 的 LOADER_CONFIG.baseUrl 中填写你的 Cloudflare Pages 域名。'
+      '请先在 ledger_widget_loader.js 的 BASE_URL 中填写你的 Cloudflare Pages 域名。'
     );
     return;
   }
@@ -237,8 +237,8 @@ async function main() {
 
   const shouldFetch =
     !cached ||
-    LOADER_CONFIG.alwaysFetchLatest ||
-    cacheAgeMin >= (Number(LOADER_CONFIG.cacheTTLMinutes) || 60);
+    ALWAYS_FETCH_LATEST ||
+    cacheAgeMin >= (Number(CACHE_TTL_MINUTES) || 60);
 
   let compiled = null;
   let scriptFromCache = false;
@@ -248,13 +248,13 @@ async function main() {
     try {
       const remote = await fetchRemoteWidgetCode(
         cleanBase,
-        LOADER_CONFIG.widgetPath,
-        LOADER_CONFIG.fetchTimeoutSeconds
+        WIDGET_PATH,
+        FETCH_TIMEOUT_SECONDS
       );
       compiled = remote.compiled;
       writeCachedScript(remote.code, {
         updatedAt: Date.now(),
-        sourceUrl: `${cleanBase}${LOADER_CONFIG.widgetPath}`,
+        sourceUrl: `${cleanBase}${WIDGET_PATH}`,
         loaderVersion: LOADER_VERSION,
       });
     } catch (err) {
@@ -278,7 +278,22 @@ async function main() {
   }
 
   const runtimeConfig = {
-    ...LOADER_CONFIG,
+    baseUrl: BASE_URL,
+    accessToken: ACCESS_TOKEN,
+    adminToken: ADMIN_TOKEN,
+    adminPassword: ADMIN_PASSWORD,
+    category: CATEGORY,
+    label: LABEL,
+    ledger: LEDGER,
+    member: MEMBER,
+    month: MONTH,
+    type: TYPE,
+    family: FAMILY,
+    theme: THEME,
+    widgetPath: WIDGET_PATH,
+    fetchTimeoutSeconds: FETCH_TIMEOUT_SECONDS,
+    alwaysFetchLatest: ALWAYS_FETCH_LATEST,
+    cacheTTLMinutes: CACHE_TTL_MINUTES,
     __loader: {
       version: LOADER_VERSION,
       scriptFromCache,

@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.1.1 */
+/* LEDGER_WIDGET_MODULE v1.2.0 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 小号 (2×2) 桌面小组件
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME
  */
 
-const WIDGET_VERSION = '1.1.1';
+const WIDGET_VERSION = '1.2.0';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -48,6 +48,8 @@ const DEFAULT_CONFIG = {
   type: 'ALL',
   // 组件尺寸：'AUTO'（自动跟随桌面组件尺寸 config.widgetFamily）| 'small' | 'medium' | 'large' | 'extraLarge'
   family: 'AUTO',
+  // 视觉主题：'platinum'（经典 Mac OS 8/9 窗口）| 'lcd'（复古 LCD 掌机，推荐在 loader 中配置）
+  theme: 'platinum',
   // Fusion Pixel Font PostScript 字体名（未安装时自动回退系统字体）
   fontUi: 'Fusion-Pixel-12px-Prop-zh-Hans-Regular',
   fontMono: 'Fusion-Pixel-12px-Mono-zh-Hans-Regular',
@@ -78,9 +80,40 @@ const HEX = {
   income: '#b91c1c', // 收入红 / 增加
   expense: '#15803d', // 支出绿 / 减少
   stripeDark: '#777777',
+  // 方案 C：复古 LCD 掌机调色板
+  lcdCaseTop: '#e7e5de',
+  lcdCaseBottom: '#d3d0c6',
+  lcdBevelHi: '#f3f1eb',
+  lcdBezel: '#59634c',
+  lcdShadow: '#a9b796',
+  lcdBg: '#c7d3b4',
+  lcdDot: '#b6c4a2',
+  lcdRule: '#8fa07b',
+  lcdDash: '#6f805d',
+  lcdInk: '#1b2814',
+  lcdInkSub: '#364528',
+  lcdPillBg: '#25331b',
+  lcdPillFg: '#d6e2c2',
+  lcdDiffUp: '#6e221b',
+  lcdDiffDown: '#1f4d28',
 };
 
 const VALID_TYPES = new Set(['ALL', 'EXPENSE', 'INCOME']);
+
+const THEME_ALIASES = {
+  platinum: 'platinum',
+  classic: 'platinum',
+  mac: 'platinum',
+  lcd: 'lcd',
+  c: 'lcd',
+  retro: 'lcd',
+  pocket: 'lcd',
+};
+
+function normalizeWidgetTheme(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  return THEME_ALIASES[key] || 'platinum';
+}
 
 const FAMILY_ALIASES = {
   s: 'small',
@@ -178,6 +211,7 @@ function normalizeConfigUrls(cfg) {
 
 function parseWidgetParameter(rawParam, baseConfig) {
   const cfg = { ...DEFAULT_CONFIG, ...(baseConfig || {}) };
+  cfg.theme = normalizeWidgetTheme(cfg.theme);
   const raw = String(rawParam || '').trim();
   if (!raw) return normalizeConfigUrls(cfg);
 
@@ -216,6 +250,8 @@ function parseWidgetParameter(rawParam, baseConfig) {
         if (VALID_TYPES.has(up)) cfg.type = up;
       } else if (k === 'size' || k === 'family' || k === 'widgetfamily') {
         cfg.family = v.toUpperCase() === 'AUTO' ? 'AUTO' : (normalizeWidgetFamily(v) || cfg.family);
+      } else if (k === 'theme' || k === 'style') {
+        cfg.theme = normalizeWidgetTheme(v);
       } else if (k === 'fontui' || k === 'font') {
         cfg.fontUi = v;
       } else if (k === 'fontmono') {
@@ -829,9 +865,167 @@ function drawPlatinumWindowBg(metrics) {
   return dc.getImage();
 }
 
+function getLcdShellMetrics(family = 'small') {
+  const { w, h, smallSide } = getWidgetCanvasMetrics(family);
+  const widgetRadius = getWidgetOuterRadius(smallSide);
+  const casingPad = 10;
+  const lcdRadius = Math.max(8, widgetRadius - casingPad);
+  const innerPadY = 10;
+  const innerPadX = 12;
+
+  return {
+    w,
+    h,
+    widgetRadius,
+    casingPad,
+    lcdRadius,
+    padTop: casingPad + innerPadY,
+    padLeft: casingPad + innerPadX,
+    padBottom: casingPad + innerPadY,
+    padRight: casingPad + innerPadX,
+    contentWidth: Math.max(40, w - (casingPad + innerPadX) * 2),
+  };
+}
+
+function lerpHexColor(hexA, hexB, t) {
+  const clamp = Math.max(0, Math.min(1, t));
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const ar = (a >> 16) & 255;
+  const ag = (a >> 8) & 255;
+  const ab = a & 255;
+  const br = (b >> 16) & 255;
+  const bg = (b >> 8) & 255;
+  const bb = b & 255;
+  const r = Math.round(ar + (br - ar) * clamp);
+  const g = Math.round(ag + (bg - ag) * clamp);
+  const bl = Math.round(ab + (bb - ab) * clamp);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
+}
+
+function isInsideRoundedRect(x, y, rx, ry, rw, rh, radius) {
+  if (x < rx || x > rx + rw || y < ry || y > ry + rh) return false;
+  const r = Math.max(0, Math.min(radius, rw / 2, rh / 2));
+  const cx = x < rx + r ? rx + r : (x > rx + rw - r ? rx + rw - r : x);
+  const cy = y < ry + r ? ry + r : (y > ry + rh - r ? ry + rh - r : y);
+  const dx = x - cx;
+  const dy = y - cy;
+  return dx * dx + dy * dy <= r * r;
+}
+
+function drawLcdWindowBg(metrics) {
+  const { w, h, casingPad, lcdRadius } = metrics;
+
+  const dc = new DrawContext();
+  dc.size = new Size(w, h);
+  dc.opaque = true;
+  dc.respectScreenScale = true;
+
+  // 哑光暖灰硬件外壳渐变
+  const bands = 16;
+  const bandH = Math.ceil(h / bands);
+  for (let i = 0; i < bands; i++) {
+    const t = i / (bands - 1);
+    dc.setFillColor(col(lerpHexColor(HEX.lcdCaseTop, HEX.lcdCaseBottom, t)));
+    dc.fillRect(new Rect(0, i * bandH, w, bandH + 1));
+  }
+
+  const innerW = w - casingPad * 2;
+  const innerH = h - casingPad * 2;
+
+  // 外壳内凹底部高光
+  fillRoundedRect(dc, casingPad, casingPad + 1, innerW, innerH, lcdRadius, HEX.lcdBevelHi);
+
+  // LCD 橄榄深灰边框
+  fillRoundedRect(dc, casingPad, casingPad, innerW, innerH, lcdRadius, HEX.lcdBezel);
+
+  // 屏幕内凹顶部/左侧阴影
+  fillRoundedRect(
+    dc,
+    casingPad + 1.5,
+    casingPad + 1.5,
+    innerW - 3,
+    innerH - 3,
+    Math.max(4, lcdRadius - 1.5),
+    HEX.lcdShadow
+  );
+
+  // 豆绿 LCD 屏幕主底色
+  const screenX = casingPad + 2.5;
+  const screenY = casingPad + 3;
+  const screenW = innerW - 4.5;
+  const screenH = innerH - 4.5;
+  const screenR = Math.max(4, lcdRadius - 2.5);
+  fillRoundedRect(dc, screenX, screenY, screenW, screenH, screenR, HEX.lcdBg);
+
+  // LCD 微点阵底纹（严格裁剪在屏幕圆角内）
+  dc.setFillColor(col(HEX.lcdDot));
+  for (let y = Math.ceil(screenY + 2); y < screenY + screenH - 2; y += 4) {
+    for (let x = Math.ceil(screenX + 2); x < screenX + screenW - 2; x += 4) {
+      if (isInsideRoundedRect(x, y, screenX + 1, screenY + 1, screenW - 2, screenH - 2, screenR - 1)) {
+        dc.fillRect(new Rect(x, y, 1, 1));
+      }
+    }
+  }
+
+  return dc.getImage();
+}
+
+function drawLcdDashedRule(widthPt = 120) {
+  const w = Math.max(24, Math.round(widthPt));
+  const dc = new DrawContext();
+  dc.size = new Size(w, 1);
+  dc.opaque = false;
+  dc.respectScreenScale = true;
+  dc.setFillColor(col(HEX.lcdDash));
+  for (let x = 0; x < w; x += 5) {
+    dc.fillRect(new Rect(x, 0, Math.min(3, w - x), 1));
+  }
+  return dc.getImage();
+}
+
 // ============================================================================
-// 7. 多尺寸组件渲染与分发（Style B: Platinum 像素窗口）
+// 7. 多尺寸组件渲染与分发（支持 platinum / lcd 双主题）
 // ============================================================================
+
+function createLcdWidgetShell(titleText, webUrl, family = 'small') {
+  const shellFamily = SHELL_FAMILIES.has(family) ? family : 'small';
+  const m = getLcdShellMetrics(shellFamily);
+  const widget = new ListWidget();
+  widget.backgroundColor = col(HEX.lcdCaseTop);
+  widget.backgroundImage = drawLcdWindowBg(m);
+  widget.setPadding(m.padTop, m.padLeft, m.padBottom, m.padRight);
+
+  if (webUrl) {
+    widget.url = webUrl;
+  }
+
+  // 顶部月份标题行（居中显示，不含多余装饰字样）
+  const headerRow = widget.addStack();
+  headerRow.layoutHorizontally();
+  headerRow.centerAlignContent();
+  headerRow.addSpacer();
+
+  const titleLabel = headerRow.addText(titleText);
+  titleLabel.font = monoFont(10);
+  titleLabel.textColor = col(HEX.lcdInkSub);
+  titleLabel.lineLimit = 1;
+  titleLabel.minimumScaleFactor = 0.75;
+  titleLabel.centerAlignText();
+
+  headerRow.addSpacer();
+
+  widget.addSpacer(4);
+
+  const topRule = widget.addStack();
+  topRule.backgroundColor = col(HEX.lcdRule);
+  topRule.size = new Size(0, 1);
+  topRule.addSpacer();
+
+  widget.addSpacer(6);
+
+  return { widget, body: widget, metrics: m };
+}
 
 function createPlatinumWidgetShell(titleText, webUrl, family = 'small') {
   const shellFamily = SHELL_FAMILIES.has(family) ? family : 'small';
@@ -885,9 +1079,106 @@ function createPlatinumWidgetShell(titleText, webUrl, family = 'small') {
 }
 
 /**
+ * 小号组件（2×2，方案 C：复古 LCD 掌机风格）
+ */
+function renderSmallLcdWidget({ summary, cfg, meta = {} }) {
+  const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
+  const { widget, body, metrics } = createLcdWidgetShell(
+    `${summary.month}${titleSuffix}`,
+    buildWebAppUrl(cfg),
+    'small'
+  );
+
+  // 分类反白徽章 + 笔数
+  const topRow = body.addStack();
+  topRow.layoutHorizontally();
+  topRow.centerAlignContent();
+
+  const pill = topRow.addStack();
+  pill.backgroundColor = col(HEX.lcdPillBg);
+  pill.cornerRadius = 4;
+  pill.setPadding(2, 7, 2, 7);
+
+  const catText = pill.addText(summary.displayCategory);
+  catText.font = uiFont(14);
+  catText.textColor = col(HEX.lcdPillFg);
+  catText.lineLimit = 1;
+  catText.minimumScaleFactor = 0.7;
+
+  topRow.addSpacer();
+
+  const countText = topRow.addText(`${summary.currentCount}笔`);
+  countText.font = monoFont(10);
+  countText.textColor = col(HEX.lcdInkSub);
+  countText.lineLimit = 1;
+  countText.minimumScaleFactor = 0.8;
+
+  body.addSpacer();
+
+  // 中央主金额（本月汇总，含正负号）
+  const amountStr = formatSignedYen(summary.currentTotal, summary.kind);
+  const amountRow = body.addStack();
+  amountRow.layoutHorizontally();
+  amountRow.centerAlignContent();
+
+  const amountText = amountRow.addText(amountStr);
+  amountText.font = monoFont(pickHeroFontSize(amountStr));
+  amountText.textColor = col(HEX.lcdInk);
+  amountText.lineLimit = 1;
+  amountText.minimumScaleFactor = 0.5;
+  amountRow.addSpacer();
+
+  body.addSpacer();
+
+  // LCD 虚线分隔
+  const dashRow = body.addStack();
+  dashRow.layoutHorizontally();
+  const dashImg = dashRow.addImage(drawLcdDashedRule(metrics.contentWidth));
+  dashImg.imageSize = new Size(metrics.contentWidth, 1);
+
+  body.addSpacer(5);
+
+  // 底部行：较上月同类目差异值
+  const diffRow = body.addStack();
+  diffRow.layoutHorizontally();
+  diffRow.centerAlignContent();
+
+  const diffLabel = diffRow.addText(`较${summary.prevMonthLabel}`);
+  diffLabel.font = uiFont(10);
+  diffLabel.textColor = col(HEX.lcdInkSub);
+  diffLabel.lineLimit = 1;
+  diffLabel.minimumScaleFactor = 0.8;
+
+  diffRow.addSpacer();
+
+  const diffStr = formatDiffYen(summary.diff);
+  const diffText = diffRow.addText(diffStr);
+  diffText.font = monoFont(12);
+  diffText.lineLimit = 1;
+  diffText.minimumScaleFactor = 0.65;
+  diffText.rightAlignText();
+  if (summary.diff > 0) {
+    diffText.textColor = col(HEX.lcdDiffUp);
+  } else if (summary.diff < 0) {
+    diffText.textColor = col(HEX.lcdDiffDown);
+  } else {
+    diffText.textColor = col(HEX.lcdInkSub);
+  }
+
+  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
+  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+
+  return widget;
+}
+
+/**
  * 小号组件（2×2）：按配置的分类展示当月汇总金额 + 较上月同类目差异值
  */
 function renderSmallWidget({ summary, cfg, meta = {} }) {
+  if (normalizeWidgetTheme(cfg?.theme) === 'lcd') {
+    return renderSmallLcdWidget({ summary, cfg, meta });
+  }
+
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const { widget, body } = createPlatinumWidgetShell(
     `${summary.month}${titleSuffix}`,
@@ -989,22 +1280,23 @@ function renderSmallWidget({ summary, cfg, meta = {} }) {
  * 占位组件渲染器（用于尚未实现的尺寸）
  */
 function renderPlaceholderWidget(family, label, { summary, cfg }) {
-  const { widget, body } = createPlatinumWidgetShell(
-    `${summary.month} ${label}`,
-    buildWebAppUrl(cfg),
-    family
-  );
+  const isLcd = normalizeWidgetTheme(cfg?.theme) === 'lcd';
+  const { widget, body } = isLcd
+    ? createLcdWidgetShell(`${summary.month} ${label}`, buildWebAppUrl(cfg), family)
+    : createPlatinumWidgetShell(`${summary.month} ${label}`, buildWebAppUrl(cfg), family);
 
   const pill = body.addStack();
-  pill.backgroundColor = col(HEX.lav);
-  pill.borderColor = col(HEX.hl);
-  pill.borderWidth = 1;
+  pill.backgroundColor = col(isLcd ? HEX.lcdPillBg : HEX.lav);
+  if (!isLcd) {
+    pill.borderColor = col(HEX.hl);
+    pill.borderWidth = 1;
+  }
   pill.cornerRadius = 4;
   pill.setPadding(2, 6, 2, 6);
 
   const badge = pill.addText(`${label} 组件预留入口`);
   badge.font = uiFont(12);
-  badge.textColor = col(HEX.black);
+  badge.textColor = col(isLcd ? HEX.lcdPillFg : HEX.black);
   badge.lineLimit = 1;
 
   body.addSpacer(8);
@@ -1013,7 +1305,7 @@ function renderPlaceholderWidget(family, label, { summary, cfg }) {
     `当前分类：${summary.displayCategory}  本月 ${formatSignedYen(summary.currentTotal, summary.kind)}（较${summary.prevMonthLabel} ${formatDiffYen(summary.diff)}）`
   );
   info.font = uiFont(10);
-  info.textColor = col(HEX.g800);
+  info.textColor = col(isLcd ? HEX.lcdInk : HEX.g800);
   info.lineLimit = 3;
   info.minimumScaleFactor = 0.8;
 
@@ -1021,7 +1313,7 @@ function renderPlaceholderWidget(family, label, { summary, cfg }) {
 
   const hint = body.addText('TODO: 后续在 ledger_widget.js 对应尺寸渲染函数中扩展布局');
   hint.font = monoFont(9);
-  hint.textColor = col(HEX.g700);
+  hint.textColor = col(isLcd ? HEX.lcdInkSub : HEX.g700);
   hint.lineLimit = 2;
 
   const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
@@ -1084,27 +1376,32 @@ function renderWidgetByFamily(family, ctx) {
   return renderer(ctx);
 }
 
-function renderStatusWidget(titleText, heading, message, webUrl, family = 'small') {
+function renderStatusWidget(titleText, heading, message, webUrl, family = 'small', theme = 'platinum') {
   const shellFamily = SHELL_FAMILIES.has(family) ? family : 'small';
-  const { widget, body } = createPlatinumWidgetShell(titleText, webUrl, shellFamily);
+  const isLcd = normalizeWidgetTheme(theme) === 'lcd';
+  const { widget, body } = isLcd
+    ? createLcdWidgetShell(titleText, webUrl, shellFamily)
+    : createPlatinumWidgetShell(titleText, webUrl, shellFamily);
 
   const pill = body.addStack();
-  pill.backgroundColor = col(HEX.lav);
-  pill.borderColor = col(HEX.hl);
-  pill.borderWidth = 1;
+  pill.backgroundColor = col(isLcd ? HEX.lcdPillBg : HEX.lav);
+  if (!isLcd) {
+    pill.borderColor = col(HEX.hl);
+    pill.borderWidth = 1;
+  }
   pill.cornerRadius = 4;
   pill.setPadding(2, 6, 2, 6);
 
   const headText = pill.addText(heading);
   headText.font = uiFont(12);
-  headText.textColor = col(HEX.black);
+  headText.textColor = col(isLcd ? HEX.lcdPillFg : HEX.black);
   headText.lineLimit = 1;
 
   body.addSpacer(8);
 
   const msgText = body.addText(message);
   msgText.font = uiFont(10);
-  msgText.textColor = col(HEX.g800);
+  msgText.textColor = col(isLcd ? HEX.lcdInk : HEX.g800);
   msgText.lineLimit = 4;
   msgText.minimumScaleFactor = 0.75;
 
@@ -1158,7 +1455,7 @@ async function run(loaderConfig = {}) {
           meta: { isMock: true },
         });
       } else {
-        widget = renderStatusWidget('未配置', '缺少地址', '请在 loader 中配置 baseUrl', '', family);
+        widget = renderStatusWidget('未配置', '缺少地址', '请在 loader 中配置 baseUrl', '', family, cfg.theme);
       }
     } else {
       const resp = await fetchTransactions(cfg);
@@ -1168,7 +1465,8 @@ async function run(loaderConfig = {}) {
           '未授权',
           '数据已脱敏，请在 loader 中配置 accessToken 或 adminToken',
           buildWebAppUrl(cfg),
-          family
+          family,
+          cfg.theme
         );
       } else {
         const summary = buildCategoryMonthlySummary(resp.data, cfg);
@@ -1187,7 +1485,8 @@ async function run(loaderConfig = {}) {
       '加载失败',
       errMsg.slice(0, 80),
       buildWebAppUrl(cfg),
-      family
+      family,
+      cfg.theme
     );
   }
 
@@ -1210,6 +1509,7 @@ const exported = {
   run,
   normalizeConfigUrls,
   normalizeWidgetFamily,
+  normalizeWidgetTheme,
   resolveWidgetFamily,
   parseWidgetParameter,
   parseCategoryTargets,
@@ -1220,6 +1520,7 @@ const exported = {
   buildCategoryMonthlySummary,
   renderWidgetByFamily,
   getPlatinumShellMetrics,
+  getLcdShellMetrics,
   pickHeroFontSize,
   formatYen,
   formatSignedYen,
