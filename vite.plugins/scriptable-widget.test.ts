@@ -693,16 +693,20 @@ describe('scriptable-widget/ledger_widget.js', () => {
           widgetConfig: { theme },
           meta: {},
         }) as MockListWidget;
-        const mdTexts: string[] = [];
+        const mdNodes: MockNode[] = [];
         const walkMd = (n: MockNode) => {
-          if (n.kind === 'text' && n.text) mdTexts.push(n.text);
+          if (n.kind === 'text' && n.text) mdNodes.push(n);
           for (const c of n.children || []) walkMd(c);
         };
         walkMd(md.root);
+        const mdTexts = mdNodes.map((n) => n.text!);
         expect(mdTexts).toContain('2026-12');
+        expect(mdTexts.some((t) => t.includes('分类汇总'))).toBe(false);
         expect(mdTexts).toContain('工资');
         expect(mdTexts).toContain('+¥15,800.00');
         expect(mdTexts).toContain('麻将');
+        // D3 方案：2x3 时金额字号为 10pt
+        expect(mdNodes.find((n) => n.text === '+¥15,800.00')?.font?.size).toBe(10);
       }
     } finally {
       Object.assign(globals, prev);

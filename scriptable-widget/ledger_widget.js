@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.4.1 */
+/* LEDGER_WIDGET_MODULE v1.4.2 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 桌面小组件（Small 2×2 & Medium 4×2）
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME;theme=paper
  */
 
-const WIDGET_VERSION = '1.4.1';
+const WIDGET_VERSION = '1.4.2';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -79,6 +79,9 @@ const HEX = {
   lav: '#ccccff',
   income: '#c22525', // 收入红 / 增加
   expense: '#15803d', // 支出绿 / 减少
+  // Medium 雾感低饱和柔浅金额色（D3）
+  mediumIncome: '#db9b9b',
+  mediumExpense: '#85ad96',
   stripeDark: '#777777',
   // 方案 2：轻灰便当卡片（Soft Bento）
   bentoBg: '#eef0f4',
@@ -670,15 +673,15 @@ function resolveMediumGridSpec(itemCount) {
   const cols = 2;
   const capacity = rows * cols;
   if (rows === 2) {
-    return { rows, cols, capacity, labelFont: 13, amountFont: 14, cellPadX: 8 };
+    return { rows, cols, capacity, labelFont: 13, amountFont: 10.5, cellPadX: 8 };
   }
   if (rows === 3) {
-    return { rows, cols, capacity, labelFont: 12, amountFont: 13, cellPadX: 7 };
+    return { rows, cols, capacity, labelFont: 12, amountFont: 10, cellPadX: 7 };
   }
   if (rows === 4) {
-    return { rows, cols, capacity, labelFont: 11, amountFont: 11.5, cellPadX: 6 };
+    return { rows, cols, capacity, labelFont: 11, amountFont: 9.5, cellPadX: 6 };
   }
-  return { rows, cols, capacity, labelFont: 10, amountFont: 10.5, cellPadX: 6 };
+  return { rows, cols, capacity, labelFont: 10, amountFont: 9, cellPadX: 6 };
 }
 
 /**
@@ -1836,7 +1839,7 @@ function renderMediumCell(parent, item, { colW, rowH, grid, theme }) {
   cell.addSpacer();
 
   const amtText = cell.addText(formatSignedYen(item.absAmount, item.kind));
-  amtText.font = monoFont(grid.amountFont + 1);
+  amtText.font = monoFont(grid.amountFont);
   amtText.lineLimit = 1;
   amtText.minimumScaleFactor = 0.65;
   amtText.rightAlignText();
@@ -1845,8 +1848,8 @@ function renderMediumCell(parent, item, { colW, rowH, grid, theme }) {
     else if (item.kind === 'income') amtText.textColor = col(HEX.lcdDiffUp);
     else amtText.textColor = col(HEX.lcdInkSub);
   } else {
-    if (item.kind === 'expense') amtText.textColor = col(HEX.expense);
-    else if (item.kind === 'income') amtText.textColor = col(HEX.income);
+    if (item.kind === 'expense') amtText.textColor = col(HEX.mediumExpense);
+    else if (item.kind === 'income') amtText.textColor = col(HEX.mediumIncome);
     else amtText.textColor = col(labelHex);
   }
 
@@ -1854,7 +1857,7 @@ function renderMediumCell(parent, item, { colW, rowH, grid, theme }) {
 }
 
 /**
- * 中号组件（4×2，方案 2：轻灰便当卡片 Soft Bento）
+ * 中号组件（4×2，方案 2：轻灰便当卡片 Soft Bento · D3 极简顶栏 + 雾感浅色小字金额）
  */
 function renderMediumBentoWidget({ data, cfg, titleText }) {
   const { w, h } = getWidgetCanvasMetrics('medium');
@@ -1865,26 +1868,19 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
   const webUrl = buildWebAppUrl(cfg);
   if (webUrl) widget.url = webUrl;
 
+  // D3 极简居中月份顶栏（无底框、去掉右上角笔数汇总）
   const hdr = widget.addStack();
   hdr.layoutHorizontally();
   hdr.centerAlignContent();
-  hdr.setPadding(0, 4, 0, 4);
-
-  const monthPill = hdr.addStack();
-  monthPill.backgroundColor = col(HEX.bentoPillBg);
-  monthPill.cornerRadius = 6;
-  monthPill.setPadding(1, 6, 1, 6);
-  const mText = monthPill.addText(titleText);
-  mText.font = monoFont(10.5);
-  mText.textColor = col(HEX.bentoInkSub);
-  mText.lineLimit = 1;
-
   hdr.addSpacer();
 
-  const subText = hdr.addText(`分类汇总 · ${data.totalCount}项`);
-  subText.font = uiFont(10.5);
-  subText.textColor = col(HEX.bentoMuted);
-  subText.lineLimit = 1;
+  const mText = hdr.addText(titleText);
+  mText.font = monoFont(10);
+  mText.textColor = col(HEX.bentoMuted);
+  mText.lineLimit = 1;
+  mText.centerAlignText();
+
+  hdr.addSpacer();
 
   widget.addSpacer(5);
 
@@ -1900,10 +1896,10 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
     widget.addSpacer();
   } else {
     const rowCount = data.grid.rows;
-    const gap = rowCount >= 4 ? 4 : 5;
-    const tileRadius = rowCount >= 4 ? 8 : 11;
+    const gap = rowCount >= 4 ? 4 : 6;
+    const tileRadius = rowCount >= 4 ? 9 : 13;
     const innerW = w - pad * 2;
-    const innerH = h - pad * 2 - 22;
+    const innerH = h - pad * 2 - 18;
     const colW = Math.max(60, Math.floor((innerW - gap) / 2));
     const rowH = Math.max(18, Math.floor((innerH - gap * (rowCount - 1)) / rowCount));
 
@@ -1922,8 +1918,8 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
         tile.size = new Size(colW, rowH);
         tile.backgroundColor = col(item ? HEX.bentoTile : HEX.bentoTileEmpty);
         tile.cornerRadius = tileRadius;
-        tile.setPadding(0, 9, 0, 9);
-        tile.spacing = 4;
+        tile.setPadding(0, 12, 0, 12);
+        tile.spacing = 6;
 
         if (!item) {
           tile.addSpacer();
@@ -1937,13 +1933,13 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
           tile.addSpacer();
 
           const am = tile.addText(formatSignedYen(item.absAmount, item.kind));
-          am.font = monoFont(data.grid.amountFont + 1);
+          am.font = monoFont(data.grid.amountFont);
           am.lineLimit = 1;
           am.minimumScaleFactor = 0.65;
           am.rightAlignText();
-          if (item.kind === 'expense') am.textColor = col(HEX.expense);
-          else if (item.kind === 'income') am.textColor = col(HEX.income);
-          else am.textColor = col(HEX.bentoInk);
+          if (item.kind === 'expense') am.textColor = col(HEX.mediumExpense);
+          else if (item.kind === 'income') am.textColor = col(HEX.mediumIncome);
+          else am.textColor = col(HEX.bentoInkSub);
         }
       }
     }
@@ -1955,12 +1951,12 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
 }
 
 /**
- * 中号组件（4×2，方案 3：暖纸极简账本 Warm Paper）
+ * 中号组件（4×2，方案 3：暖纸极简账本 Warm Paper · D3 极简居中顶栏 + 雾感浅色小字金额）
  */
 function renderMediumPaperWidget({ data, cfg, titleText }) {
   const { w, h } = getWidgetCanvasMetrics('medium');
   const padX = 14;
-  const padY = 12;
+  const padY = 11;
   const widget = new ListWidget();
   widget.backgroundColor = col(HEX.paperBg);
   widget.setPadding(padY, padX, padY, padX);
@@ -1970,23 +1966,20 @@ function renderMediumPaperWidget({ data, cfg, titleText }) {
   const hdr = widget.addStack();
   hdr.layoutHorizontally();
   hdr.centerAlignContent();
-
-  const mText = hdr.addText(titleText);
-  mText.font = monoFont(11);
-  mText.textColor = col(HEX.paperInkSub);
-  mText.lineLimit = 1;
-
   hdr.addSpacer();
 
-  const subText = hdr.addText(`分类汇总 · ${data.totalCount}项`);
-  subText.font = uiFont(10.5);
-  subText.textColor = col(HEX.paperMuted);
-  subText.lineLimit = 1;
+  const mText = hdr.addText(titleText);
+  mText.font = monoFont(10);
+  mText.textColor = col(HEX.paperMuted);
+  mText.lineLimit = 1;
+  mText.centerAlignText();
+
+  hdr.addSpacer();
 
   widget.addSpacer(5);
 
   const topRule = widget.addStack();
-  topRule.backgroundColor = col(HEX.paperRule);
+  topRule.backgroundColor = col(HEX.paperGridRule);
   topRule.size = new Size(0, 1);
   topRule.addSpacer();
 
@@ -2005,7 +1998,7 @@ function renderMediumPaperWidget({ data, cfg, titleText }) {
   } else {
     const rowCount = data.grid.rows;
     const tableW = w - padX * 2;
-    const tableH = h - padY * 2 - 22;
+    const tableH = h - padY * 2 - 20;
     const colW = Math.max(60, Math.floor((tableW - 1) / 2));
     const rowH = Math.max(17, Math.floor((tableH - (rowCount - 1)) / rowCount));
 

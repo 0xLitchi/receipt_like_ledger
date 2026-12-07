@@ -98,10 +98,10 @@ function formatDiffYen(diff: number): string {
 
 function resolveGridSpec(count: number) {
   const rows = Math.min(5, Math.max(2, Math.ceil(count / 2)));
-  if (rows === 2) return { rows, labelFont: 13.5, amountFont: 15, padX: 8 };
-  if (rows === 3) return { rows, labelFont: 12.5, amountFont: 14, padX: 7 };
-  if (rows === 4) return { rows, labelFont: 11.5, amountFont: 12.5, padX: 6 };
-  return { rows, labelFont: 10.5, amountFont: 11.5, padX: 6 };
+  if (rows === 2) return { rows, labelFont: 13, amountFont: 10.5, padX: 8 };
+  if (rows === 3) return { rows, labelFont: 12, amountFont: 10, padX: 7 };
+  if (rows === 4) return { rows, labelFont: 11, amountFont: 9.5, padX: 6 };
+  return { rows, labelFont: 10, amountFont: 9, padX: 6 };
 }
 
 export const WidgetSettingsTab: React.FC<WidgetSettingsTabProps> = ({
@@ -377,6 +377,17 @@ export const WidgetSettingsTab: React.FC<WidgetSettingsTabProps> = ({
     );
   };
 
+  const mediumAmountColor = (kind: 'expense' | 'income' | 'neutral', theme: WidgetTheme) => {
+    if (theme === 'lcd') {
+      if (kind === 'expense') return '#1f4d28';
+      if (kind === 'income') return '#6e221b';
+      return '#364528';
+    }
+    if (kind === 'expense') return '#85ad96';
+    if (kind === 'income') return '#db9b9b';
+    return '#64748b';
+  };
+
   const renderMediumTableRows = (theme: 'paper' | 'lcd' | 'platinum') => {
     const rows: React.ReactNode[] = [];
     const ruleColor =
@@ -401,8 +412,8 @@ export const WidgetSettingsTab: React.FC<WidgetSettingsTabProps> = ({
                 className="pt-w-din"
                 style={{
                   fontSize: gridSpec.amountFont,
-                  fontWeight: 700,
-                  color: amountColor(it.kind, theme),
+                  fontWeight: 600,
+                  color: mediumAmountColor(it.kind, theme),
                   whiteSpace: 'nowrap',
                 }}
               >
@@ -439,7 +450,7 @@ export const WidgetSettingsTab: React.FC<WidgetSettingsTabProps> = ({
           <div
             key={i}
             className={`pt-w-bento-tile${it ? '' : ' empty'}`}
-            style={{ borderRadius: gridSpec.rows >= 4 ? 8 : 11 }}
+            style={{ borderRadius: gridSpec.rows >= 4 ? 9 : 13, padding: '0 12px' }}
           >
             {it && (
               <>
@@ -453,8 +464,8 @@ export const WidgetSettingsTab: React.FC<WidgetSettingsTabProps> = ({
                   className="pt-w-din"
                   style={{
                     fontSize: gridSpec.amountFont,
-                    fontWeight: 700,
-                    color: amountColor(it.kind, 'bento'),
+                    fontWeight: 600,
+                    color: mediumAmountColor(it.kind, 'bento'),
                     whiteSpace: 'nowrap',
                   }}
                 >
@@ -468,17 +479,22 @@ export const WidgetSettingsTab: React.FC<WidgetSettingsTabProps> = ({
 
       return (
         <div className="pt-ios-w pt-ios-medium pt-w-bento">
-          <div className="pt-w-bento-med-hdr">
-            <span className="pt-w-bento-month pt-w-din">{previewScope.month}</span>
-            <span className="pt-w-bento-cnt">
-              分类汇总 · {previewScope.items.length}项
+          <div
+            className="pt-w-bento-med-hdr"
+            style={{ justifyContent: 'center', padding: '0 0 1px' }}
+          >
+            <span
+              className="pt-w-din"
+              style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', letterSpacing: 0.4 }}
+            >
+              {previewScope.month}
             </span>
           </div>
           <div
             className="pt-w-bento-med-grid"
             style={{
               gridTemplateRows: `repeat(${gridSpec.rows}, 1fr)`,
-              gap: gridSpec.rows >= 4 ? 4 : 5,
+              gap: gridSpec.rows >= 4 ? 4 : 6,
             }}
           >
             {tiles}
@@ -490,10 +506,15 @@ export const WidgetSettingsTab: React.FC<WidgetSettingsTabProps> = ({
     if (draftTheme === 'paper') {
       return (
         <div className="pt-ios-w pt-ios-medium pt-w-paper">
-          <div className="pt-w-paper-hdr">
-            <span className="pt-w-paper-month pt-w-din">{previewScope.month}</span>
-            <span className="pt-w-paper-cnt">
-              分类汇总 · {previewScope.items.length}项
+          <div
+            className="pt-w-paper-hdr"
+            style={{ justifyContent: 'center', borderBottomColor: '#ece6da' }}
+          >
+            <span
+              className="pt-w-din"
+              style={{ fontSize: 10, fontWeight: 700, color: '#a8a29e', letterSpacing: 0.4 }}
+            >
+              {previewScope.month}
             </span>
           </div>
           {renderMediumTableRows('paper')}
