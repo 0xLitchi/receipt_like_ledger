@@ -83,6 +83,7 @@ interface WidgetExports {
     summaryLevels: Record<string, 1 | 2>;
   };
   resolveWidgetFamily: (cfg?: Record<string, unknown>, runtimeFamily?: string) => string;
+  promptPreviewFamilyIfNeeded: (cfg?: Record<string, unknown>, runtimeFamily?: string) => Promise<string | null>;
   parseWidgetParameter: (rawParam: string, baseConfig?: Record<string, unknown>) => Record<string, unknown>;
   prevYearMonth: (ym: string) => string;
   buildCategoryMonthlySummary: (
@@ -240,6 +241,52 @@ describe('scriptable-widget/ledger_widget.js', () => {
 
     for (const key of ['small', 'medium', 'large', 'extraLarge', 'accessoryCircular', 'accessoryRectangular', 'accessoryInline']) {
       expect(typeof widget.WIDGET_RENDERERS[key]).toBe('function');
+    }
+  });
+
+  it('prompts for Small/Medium preview size when running in Scriptable app with AUTO family', async () => {
+    const globals = globalThis as Record<string, unknown>;
+    const prevAlert = globals.Alert;
+    const prevConfig = globals.config;
+
+    let alertCalls = 0;
+    let nextPick = 1;
+    class MockAlert {
+      title = '';
+      message = '';
+      actions: string[] = [];
+      cancel = '';
+      addAction(label: string) {
+        this.actions.push(label);
+      }
+      addCancelAction(label: string) {
+        this.cancel = label;
+      }
+      async presentSheet() {
+        alertCalls += 1;
+        return nextPick;
+      }
+    }
+
+    try {
+      globals.Alert = MockAlert;
+      globals.config = { runsInWidget: false, widgetFamily: '' };
+
+      nextPick = 1;
+      expect(await widget.promptPreviewFamilyIfNeeded({ family: 'AUTO' }, '')).toBe('medium');
+      nextPick = 0;
+      expect(await widget.promptPreviewFamilyIfNeeded({ family: 'AUTO' }, '')).toBe('small');
+      nextPick = -1;
+      expect(await widget.promptPreviewFamilyIfNeeded({ family: 'AUTO' }, '')).toBeNull();
+      expect(alertCalls).toBe(3);
+
+      // Home screen widget skips Alert and uses runtime widgetFamily directly
+      globals.config = { runsInWidget: true, widgetFamily: 'medium' };
+      expect(await widget.promptPreviewFamilyIfNeeded({ family: 'AUTO' }, 'medium')).toBe('medium');
+      expect(alertCalls).toBe(3);
+    } finally {
+      globals.Alert = prevAlert;
+      globals.config = prevConfig;
     }
   });
 

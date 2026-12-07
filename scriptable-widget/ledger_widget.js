@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.4.0 */
+/* LEDGER_WIDGET_MODULE v1.4.1 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 桌面小组件（Small 2×2 & Medium 4×2）
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME;theme=paper
  */
 
-const WIDGET_VERSION = '1.4.0';
+const WIDGET_VERSION = '1.4.1';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -2271,6 +2271,26 @@ async function presentPreviewByFamily(widget, family) {
   }
 }
 
+async function promptPreviewFamilyIfNeeded(cfg, runtimeFamily) {
+  const runsInWidget = typeof config !== 'undefined' && Boolean(config.runsInWidget);
+  const explicit = normalizeWidgetFamily(cfg?.family);
+  if (runsInWidget || explicit || typeof Alert === 'undefined') {
+    return resolveWidgetFamily(cfg, runtimeFamily);
+  }
+
+  const sheet = new Alert();
+  sheet.title = '选择预览组件尺寸';
+  sheet.message = '桌面运行时会自动适配尺寸，此处仅用于 App 内预览';
+  sheet.addAction('小号组件 (Small · 2×2)');
+  sheet.addAction('中号组件 (Medium · 4×2)');
+  sheet.addCancelAction('取消');
+
+  const idx = await sheet.presentSheet();
+  if (idx === 0) return 'small';
+  if (idx === 1) return 'medium';
+  return null;
+}
+
 // ============================================================================
 // 8. 入口函数（供 loader 调用或独立运行）
 // ============================================================================
@@ -2279,7 +2299,13 @@ async function run(loaderConfig = {}) {
   const rawParam = typeof args !== 'undefined' ? args.widgetParameter : '';
   const cfg = parseWidgetParameter(rawParam, loaderConfig);
   const runtimeFamily = typeof config !== 'undefined' ? config.widgetFamily : '';
-  const family = resolveWidgetFamily(cfg, runtimeFamily);
+  const family = await promptPreviewFamilyIfNeeded(cfg, runtimeFamily);
+  if (!family) {
+    if (typeof Script !== 'undefined' && typeof Script.complete === 'function') {
+      Script.complete();
+    }
+    return null;
+  }
 
   activeFontUi = cfg.fontUi;
   activeFontMono = cfg.fontMono;
@@ -2371,6 +2397,7 @@ const exported = {
   normalizeTagConfig,
   resolveSummaryLevel,
   resolveWidgetFamily,
+  promptPreviewFamilyIfNeeded,
   parseWidgetParameter,
   parseCategoryTargets,
   rawSummaryKey,
