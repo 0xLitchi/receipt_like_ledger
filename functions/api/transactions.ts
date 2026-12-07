@@ -7,6 +7,7 @@ import {
   isAdminAuthorized,
   readBearerToken,
   readTagConfig,
+  readWidgetConfig,
   type SharedEnv,
   type TransactionRow,
 } from './_shared';
@@ -87,9 +88,12 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
       };
     });
 
-    const tagConfig = await readTagConfig(env.DB, env);
+    const [tagConfig, widgetConfig] = await Promise.all([
+      readTagConfig(env.DB, env),
+      readWidgetConfig(env.DB, env),
+    ]);
 
-    return new Response(JSON.stringify({ success: true, data, hasFullAccess, tagConfig }), {
+    return new Response(JSON.stringify({ success: true, data, hasFullAccess, tagConfig, widgetConfig }), {
       headers: jsonHeaders(request, env),
     });
   } catch (error: unknown) {

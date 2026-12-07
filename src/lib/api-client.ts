@@ -4,6 +4,7 @@ import type {
   AppSettings,
   TagConfig,
   Transaction,
+  WidgetConfig,
 } from '../types';
 
 /** localStorage 中保存管理员会话 token 的键名 */
@@ -224,15 +225,20 @@ export interface TransactionsResult {
   data: Transaction[];
   hasFullAccess: boolean;
   tagConfig?: TagConfig;
+  widgetConfig?: WidgetConfig;
 }
 
 export async function fetchTransactions(): Promise<TransactionsResult> {
   const json = await request<Transaction[]>('/api/transactions');
-  const envelope = json as ApiEnvelope<Transaction[]> & { tagConfig?: TagConfig };
+  const envelope = json as ApiEnvelope<Transaction[]> & {
+    tagConfig?: TagConfig;
+    widgetConfig?: WidgetConfig;
+  };
   return {
     data: Array.isArray(json.data) ? json.data : [],
     hasFullAccess: json.hasFullAccess === true,
     tagConfig: envelope.tagConfig,
+    widgetConfig: envelope.widgetConfig,
   };
 }
 
@@ -317,12 +323,11 @@ export async function fetchApiLogs(): Promise<ApiRequestLog[]> {
 
 export async function fetchAppSettings(): Promise<AppSettings> {
   const json = await request<AppSettings>('/api/settings', { auth: false });
-  return (
-    json.data ?? {
-      theme_style: 'receipt',
-      tag_config: { aliases: {}, summaryLevels: { 杂项: 2 } },
-    }
-  );
+  return {
+    theme_style: json.data?.theme_style ?? 'receipt',
+    tag_config: json.data?.tag_config ?? { aliases: {}, summaryLevels: { 杂项: 2 } },
+    widget_config: json.data?.widget_config ?? { theme: 'bento' },
+  };
 }
 
 export async function saveTagConfig(tagConfig: TagConfig): Promise<AppSettings> {
@@ -330,10 +335,21 @@ export async function saveTagConfig(tagConfig: TagConfig): Promise<AppSettings> 
     method: 'PUT',
     body: { tag_config: tagConfig },
   });
-  return (
-    json.data ?? {
-      theme_style: 'receipt',
-      tag_config: tagConfig,
-    }
-  );
+  return {
+    theme_style: json.data?.theme_style ?? 'receipt',
+    tag_config: json.data?.tag_config ?? tagConfig,
+    widget_config: json.data?.widget_config ?? { theme: 'bento' },
+  };
+}
+
+export async function saveWidgetConfig(widgetConfig: WidgetConfig): Promise<AppSettings> {
+  const json = await request<AppSettings>('/api/settings', {
+    method: 'PUT',
+    body: { widget_config: widgetConfig },
+  });
+  return {
+    theme_style: json.data?.theme_style ?? 'receipt',
+    tag_config: json.data?.tag_config ?? { aliases: {}, summaryLevels: { 杂项: 2 } },
+    widget_config: json.data?.widget_config ?? widgetConfig,
+  };
 }

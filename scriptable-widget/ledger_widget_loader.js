@@ -22,7 +22,7 @@
  *       category=工资;type=INCOME
  */
 
-const LOADER_VERSION = '1.1.0';
+const LOADER_VERSION = '1.2.0';
 const MODULE_SIGNATURE = 'LEDGER_WIDGET_MODULE';
 
 // 必填：你的 Cloudflare Pages 部署地址，例如 'https://your-ledger.pages.dev'
@@ -48,8 +48,8 @@ const MONTH = 'CURRENT';
 const TYPE = 'ALL';
 // 组件尺寸：'AUTO'（自动识别桌面组件尺寸）| 'small' | 'medium' | 'large' | 'extraLarge'
 const FAMILY = 'AUTO';
-// 视觉主题：'lcd'（复古 LCD 掌机，方案 C）| 'platinum'（经典 Mac OS 8/9 窗口）
-const THEME = 'lcd';
+// 视觉主题：'AUTO'（自动跟随后台「iOS Widget」设置，推荐）| 'bento' | 'paper' | 'lcd' | 'platinum'
+const THEME = 'AUTO';
 // Cloudflare Pages 上托管的远程组件路径（默认无需修改）
 const WIDGET_PATH = '/scriptable-widget/ledger_widget.js';
 // 拉取远程脚本超时时间（秒）

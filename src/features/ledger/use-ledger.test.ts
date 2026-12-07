@@ -10,6 +10,8 @@ import {
   displayCategoryLabel,
   expandTransactionsForDisplay,
   filterTransactions,
+  findTagAliasConflicts,
+  formatSummaryDisplayLabel,
   groupByDate,
   isTransferTransaction,
   matchesLedgerFilter,
@@ -364,7 +366,7 @@ describe('computeCategoryBarWidths', () => {
 });
 
 describe('tag config: aliases and summary levels', () => {
-  it('rewrites display & summary labels and supports configurable summary levels', () => {
+  it('keeps summary grouping strictly on raw tags while rewriting display labels only', () => {
     const cfg: TagConfig = {
       aliases: {
         '杂项/麻将': '麻将',
@@ -385,12 +387,15 @@ describe('tag config: aliases and summary levels', () => {
     expect(resolveSummaryLevel('餐饮', cfg)).toBe(2);
     expect(resolveSummaryLevel('交通', cfg)).toBe(1);
 
+    // 汇总键只基于原始标签 + 汇总层级，不被别名改写
     expect(rawSummaryKey(mahjong, cfg)).toBe('杂项/麻将');
-    expect(summaryKey(mahjong, cfg)).toBe('麻将');
+    expect(summaryKey(mahjong, cfg)).toBe('杂项/麻将');
+    expect(formatSummaryDisplayLabel('杂项/麻将', cfg)).toBe('麻将');
     expect(displayCategoryLabel(mahjong, cfg)).toBe('麻将');
 
     expect(rawSummaryKey(coffee, cfg)).toBe('餐饮/咖啡');
-    expect(summaryKey(coffee, cfg)).toBe('咖啡');
+    expect(summaryKey(coffee, cfg)).toBe('餐饮/咖啡');
+    expect(formatSummaryDisplayLabel('餐饮/咖啡', cfg)).toBe('咖啡');
     expect(displayCategoryLabel(coffee, cfg)).toBe('咖啡');
 
     expect(summaryKey(lunch, cfg)).toBe('餐饮/午饭');
@@ -400,10 +405,18 @@ describe('tag config: aliases and summary levels', () => {
     const level1Cfg: TagConfig = { aliases: {}, summaryLevels: { 杂项: 1 } };
     expect(summaryKey(mahjong, level1Cfg)).toBe('杂项');
 
-    // 按转换后的标签过滤和搜索
+    // 分类过滤按原始汇总键精确匹配，关键词搜索同时支持原标签和转换后显示名
     const all = [mahjong, coffee, lunch, taxi];
-    expect(filterTransactions(all, { ...base, category: '麻将' }, cfg)).toHaveLength(1);
+    expect(filterTransactions(all, { ...base, category: '杂项/麻将' }, cfg)).toHaveLength(1);
     expect(filterTransactions(all, { ...base, search: '咖啡' }, cfg)).toHaveLength(1);
-    expect(buildFilterOptions(all, cfg).categories).toEqual(['餐饮/午饭', '交通', '咖啡', '麻将']);
+    expect(buildFilterOptions(all, cfg).categories).toEqual(['餐饮/咖啡', '餐饮/午饭', '交通', '杂项/麻将']);
+
+    // 检测不同标签重命名为相同名称的冲突
+    const conflicts = findTagAliasConflicts(
+      { '杂项/麻将': '麻将', '娱乐/麻将': '麻将' },
+      ['杂项/麻将', '娱乐/麻将', '餐饮']
+    );
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0].displayName).toBe('麻将');
   });
 });

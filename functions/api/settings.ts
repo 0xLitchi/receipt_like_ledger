@@ -1,13 +1,19 @@
 import {
+  ALLOWED_WIDGET_THEMES,
   DEFAULT_TAG_CONFIG,
+  DEFAULT_WIDGET_CONFIG,
   ensureAppSettingsTable,
+  ensureTransactionTransferColumns,
+  findTagAliasConflicts,
   getCorsHeaders,
   getTableNames,
   isAdminAuthorized,
   normalizeTagConfig,
+  normalizeWidgetConfig,
   recordActivityLog,
   type SharedEnv,
   type TagConfig,
+  type WidgetConfig,
 } from './_shared';
 
 interface Env extends SharedEnv {}
@@ -15,11 +21,12 @@ interface Env extends SharedEnv {}
 interface AppSettingsPayload {
   theme_style: 'receipt';
   tag_config: TagConfig;
+  widget_config: WidgetConfig;
 }
 
 // 目前仅保留「拟真热敏小票」一种主题；历史数据若为已下线主题，读取时回退为 receipt
 const ALLOWED_THEME_STYLES = ['receipt'] as const;
-const ALLOWED_KEYS = ['theme_style', 'tag_config'] as const;
+const ALLOWED_KEYS = ['theme_style', 'tag_config', 'widget_config'] as const;
 
 const createDefaultSettings = (): AppSettingsPayload => ({
   theme_style: 'receipt',
@@ -27,6 +34,7 @@ const createDefaultSettings = (): AppSettingsPayload => ({
     aliases: {},
     summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels },
   },
+  widget_config: { ...DEFAULT_WIDGET_CONFIG },
 });
 
 const jsonHeaders = (request: Request, env: Env, extra: Record<string, string> = {}): Record<string, string> => ({
@@ -52,12 +60,45 @@ const hydrateSettings = (rows: { key: string; value: string }[] | undefined): Ap
       }
     } else if (row.key === 'tag_config') {
       data.tag_config = normalizeTagConfig(row.value);
+    } else if (row.key === 'widget_config') {
+      data.widget_config = normalizeWidgetConfig(row.value);
     }
   });
   return data;
 };
 
-// 公开读取全局设置（主题与标签展示配置无需敏感鉴权）
+const readExistingRawSummaryTags = async (
+  db: D1Database,
+  env: SharedEnv,
+  tagConfig: TagConfig
+): Promise<string[]> => {
+  try {
+    await ensureTransactionTransferColumns(db, env);
+    const { transactions } = getTableNames(env);
+    const { results } = await db
+      .prepare(
+        `SELECT DISTINCT category, subcategory FROM ${transactions}
+         WHERE (tx_type IS NULL OR tx_type != 'transfer')
+           AND (to_ledger IS NULL OR TRIM(to_ledger) = '')`
+      )
+      .all<{ category?: string; subcategory?: string }>();
+    const set = new Set<string>();
+    for (const row of results || []) {
+      const main = String(row.category ?? '').trim() || '其它';
+      const sub = String(row.subcategory ?? '').trim();
+      const levels = tagConfig.summaryLevels;
+      const lv = Object.prototype.hasOwnProperty.call(levels, main)
+        ? levels[main]
+        : (main === '杂项' ? 2 : 1);
+      set.add(lv === 2 && sub ? `${main}/${sub}` : main);
+    }
+    return Array.from(set);
+  } catch {
+    return [];
+  }
+};
+
+// 公开读取全局设置（主题、标签展示与 iOS 组件设置无需敏感鉴权）
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
   const data = createDefaultSettings();
@@ -87,7 +128,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   }
 };
 
-// 管理员写入全局设置（支持 theme_style 与 tag_config 设置）
+// 管理员写入全局设置（支持 theme_style、tag_config、widget_config）
 export const onRequestPut: PagesFunction<Env> = async (context) => {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -149,6 +190,21 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
           });
         }
         const normalized = normalizeTagConfig(rawValue);
+        const existingRawTags = await readExistingRawSummaryTags(env.DB, env, normalized);
+        const conflicts = findTagAliasConflicts(normalized.aliases, existingRawTags);
+        if (conflicts.length > 0) {
+          const detail = conflicts
+            .map((c) => `「${c.displayName}」(${c.rawTags.join(' / ')})`)
+            .join('、');
+          return new Response(JSON.stringify({
+            success: false,
+            message: `不同标签不可以重命名为相同的显示名称：${detail}`,
+          }), {
+            status: 400,
+            headers: jsonHeaders(request, env),
+          });
+        }
+
         serializedValue = JSON.stringify(normalized);
         const aliasCount = Object.keys(normalized.aliases).length;
         const level2List = Object.entries(normalized.summaryLevels)
@@ -159,6 +215,38 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
           'web',
           'update',
           `更新标签配置: ${aliasCount} 条显示转换规则，二级汇总一级分类=[${level2List.join(', ') || '无'}]`,
+          env
+        );
+      } else if (key === 'widget_config') {
+        if (!rawValue || (typeof rawValue !== 'object' && typeof rawValue !== 'string')) {
+          return new Response(JSON.stringify({
+            success: false,
+            message: 'widget_config 必须是对象或合法 JSON 字符串',
+          }), {
+            status: 400,
+            headers: jsonHeaders(request, env),
+          });
+        }
+        const rawTheme =
+          typeof rawValue === 'object' && rawValue !== null
+            ? String((rawValue as Record<string, unknown>).theme ?? '').trim().toLowerCase()
+            : '';
+        if (rawTheme && !(ALLOWED_WIDGET_THEMES as readonly string[]).includes(rawTheme)) {
+          return new Response(JSON.stringify({
+            success: false,
+            message: `widget_config.theme 必须是 ${ALLOWED_WIDGET_THEMES.join(', ')} 之一`,
+          }), {
+            status: 400,
+            headers: jsonHeaders(request, env),
+          });
+        }
+        const normalized = normalizeWidgetConfig(rawValue);
+        serializedValue = JSON.stringify(normalized);
+        await recordActivityLog(
+          env.DB,
+          'web',
+          'update',
+          `更新 iOS Widget 主题配置: theme=${normalized.theme}`,
           env
         );
       }

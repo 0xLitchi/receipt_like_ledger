@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { TagConfig, TagSummaryLevel, Transaction } from '../../types';
 import {
   DEFAULT_TAG_CONFIG,
+  findTagAliasConflicts,
   isTransferTransaction,
   normalizeTagConfig,
   rawSummaryKey,
@@ -139,15 +140,24 @@ export const TagManagementTab: React.FC<TagManagementTabProps> = ({
     });
   }, [transactions, draftConfig, draftAliases]);
 
-  // 检测哪些目标名称会触发多个原标签合并汇总
-  const targetUsageCount = useMemo(() => {
-    const counts = new Map<string, number>();
-    rawTagRows.forEach((row) => {
-      const effective = row.alias.trim() || row.rawTag;
-      counts.set(effective, (counts.get(effective) || 0) + 1);
-    });
-    return counts;
-  }, [rawTagRows]);
+  // 检测不同原标签的最终显示名是否重名冲突（禁止重命名为相同显示名称）
+  const aliasConflicts = useMemo(
+    () => findTagAliasConflicts(draftAliases, rawTagRows.map((r) => r.rawTag)),
+    [draftAliases, rawTagRows]
+  );
+
+  const conflictedRawTagSet = useMemo(() => {
+    const set = new Set<string>();
+    aliasConflicts.forEach((c) => c.rawTags.forEach((t) => set.add(t)));
+    return set;
+  }, [aliasConflicts]);
+
+  const conflictSummaryText = useMemo(() => {
+    if (aliasConflicts.length === 0) return '';
+    return aliasConflicts
+      .map((c) => `「${c.displayName}」(${c.rawTags.join(' / ')})`)
+      .join('、');
+  }, [aliasConflicts]);
 
   const q = filterQuery.trim().toLowerCase();
 
@@ -214,8 +224,20 @@ export const TagManagementTab: React.FC<TagManagementTabProps> = ({
       setLocalError('转换后显示名与原标签相同，无需添加规则');
       return;
     }
+    const nextAliases = { ...draftAliases, [raw]: target };
+    const nextConflicts = findTagAliasConflicts(nextAliases, [
+      ...rawTagRows.map((r) => r.rawTag),
+      raw,
+    ]);
+    if (nextConflicts.length > 0) {
+      const detail = nextConflicts
+        .map((c) => `「${c.displayName}」(${c.rawTags.join(' / ')})`)
+        .join('、');
+      setLocalError(`不同标签不可以重命名为相同的显示名称：${detail}`);
+      return;
+    }
     setLocalError(null);
-    setDraftAliases((prev) => ({ ...prev, [raw]: target }));
+    setDraftAliases(nextAliases);
     setNewRawTag('');
     setNewDisplayTag('');
   };
@@ -227,6 +249,10 @@ export const TagManagementTab: React.FC<TagManagementTabProps> = ({
   };
 
   const handleSaveClick = async () => {
+    if (aliasConflicts.length > 0) {
+      setLocalError(`存在重名冲突，无法保存：${conflictSummaryText}`);
+      return;
+    }
     setLocalError(null);
     // 显式保留所有已展示一级分类的层级状态，避免未落盘的“杂项=1”回退
     const fullLevels: Record<string, TagSummaryLevel> = {};
@@ -276,16 +302,16 @@ export const TagManagementTab: React.FC<TagManagementTabProps> = ({
         </button>
         <button
           type="button"
-          className={`pt-btn tab${isDirty ? ' primary' : ''}`}
+          className={`pt-btn tab${isDirty && aliasConflicts.length === 0 ? ' primary' : ''}`}
           style={{ marginLeft: 'auto' }}
-          disabled={saving || !isDirty}
+          disabled={saving || !isDirty || aliasConflicts.length > 0}
           onClick={() => void handleSaveClick()}
         >
           {saving ? '保存中…' : isDirty ? '保存标签配置 *' : '保存标签配置'}
         </button>
       </div>
 
-      {localError && (
+      {(localError || aliasConflicts.length > 0) && (
         <div
           style={{
             padding: '6px 12px',
@@ -296,19 +322,19 @@ export const TagManagementTab: React.FC<TagManagementTabProps> = ({
             fontSize: 11,
           }}
         >
-          {localError}
+          {localError || `不同标签不可以重命名为相同的显示名称：${conflictSummaryText}`}
         </div>
       )}
 
       <div className="pt-admin-panel-body">
-        <div className="pt-tag-mgr-grid">
+        <div className="pt-tag-mgr-stack">
           {/* ── 功能一：标签显示转换 ── */}
           <section className="pt-tag-section">
             <div className="pt-tag-section-head">
               <h3>功能一 · 标签显示转换</h3>
               <p>
-                将原始标签重写后展示并汇总在前端与小组件中（如 <code>杂项/麻将</code> →{' '}
-                <code>麻将</code>）；留空则保持原标签。多个原标签指向同一名称时会自动合并汇总。
+                仅修改前端与小组件中的汇总显示名称（如 <code>杂项/麻将</code> →{' '}
+                <code>麻将</code>），不影响原始标签汇总逻辑；留空则保持原标签，不同标签不可重命名为相同名称。
               </p>
             </div>
 
@@ -358,12 +384,17 @@ export const TagManagementTab: React.FC<TagManagementTabProps> = ({
                     filteredRawTagRows.map((row) => {
                       const trimmedAlias = row.alias.trim();
                       const isRewritten = Boolean(trimmedAlias && trimmedAlias !== row.rawTag);
-                      const effective = isRewritten ? trimmedAlias : row.rawTag;
-                      const isMerged = (targetUsageCount.get(effective) || 0) > 1;
+                      const isConflicted = conflictedRawTagSet.has(row.rawTag);
                       return (
                         <tr
                           key={row.rawTag}
-                          style={{ background: isRewritten ? '#eef2ff' : undefined }}
+                          style={{
+                            background: isConflicted
+                              ? '#fee2e2'
+                              : isRewritten
+                              ? '#eef2ff'
+                              : undefined,
+                          }}
                         >
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -395,28 +426,32 @@ export const TagManagementTab: React.FC<TagManagementTabProps> = ({
                             </div>
                           </td>
                           <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                               <input
                                 type="text"
                                 className="pt-input"
-                                style={{ width: '100%' }}
+                                style={{
+                                  width: '100%',
+                                  borderColor: isConflicted ? '#b91c1c' : undefined,
+                                }}
                                 value={row.alias}
                                 placeholder={row.rawTag}
                                 onChange={(e) => handleAliasChange(row.rawTag, e.target.value)}
                               />
-                              {isMerged && (
+                              {isConflicted && (
                                 <span
-                                  title={`多个原标签将合并汇总为「${effective}」`}
+                                  title="不同标签不可重命名为相同的显示名称"
                                   style={{
                                     fontSize: 10,
                                     whiteSpace: 'nowrap',
-                                    color: '#166534',
-                                    background: '#dcfce7',
-                                    border: '1px solid #15803d',
-                                    padding: '1px 4px',
+                                    color: '#991b1b',
+                                    background: '#fecaca',
+                                    border: '1px solid #b91c1c',
+                                    padding: '1px 5px',
+                                    fontWeight: 'bold',
                                   }}
                                 >
-                                  合并
+                                  重名冲突
                                 </span>
                               )}
                             </div>
@@ -449,7 +484,7 @@ export const TagManagementTab: React.FC<TagManagementTabProps> = ({
               <h3>功能二 · 汇总层级配置</h3>
               <p>
                 列出所有出现过的一级标签，可独立设置按 <b>一级分类</b> 还是 <b>二级分类</b>{' '}
-                汇总（此前默认仅「杂项」按二级汇总）。切换后左侧转换列表会实时联动。
+                汇总（此前默认仅「杂项」按二级汇总）。切换后上方「标签显示转换」列表会实时联动。
               </p>
             </div>
 

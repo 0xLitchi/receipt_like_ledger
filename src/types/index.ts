@@ -73,13 +73,20 @@ export interface ApiRequestLog {
 export type TagSummaryLevel = 1 | 2;
 
 export interface TagConfig {
-  /** 原始标签 -> 前端展示与汇总重写名称（如 { "杂项/麻将": "麻将" }） */
+  /** 原始标签 -> 前端展示重写名称（仅改显示，不影响原始汇总分组；如 { "杂项/麻将": "麻将" }） */
   aliases: Record<string, string>;
   /** 一级分类汇总层级：1 = 按一级汇总，2 = 按二级分类汇总 */
   summaryLevels: Record<string, TagSummaryLevel>;
 }
 
+export type WidgetTheme = 'bento' | 'paper' | 'lcd' | 'platinum';
+
+export interface WidgetConfig {
+  theme: WidgetTheme;
+}
+
 export interface AppSettings {
   theme_style: 'receipt';
   tag_config: TagConfig;
+  widget_config: WidgetConfig;
 }

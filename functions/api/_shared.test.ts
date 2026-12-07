@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_TAG_CONFIG, getTableNames, normalizeTagConfig, resolveTablePrefix } from './_shared';
+import {
+  DEFAULT_TAG_CONFIG,
+  DEFAULT_WIDGET_CONFIG,
+  findTagAliasConflicts,
+  getTableNames,
+  normalizeTagConfig,
+  normalizeWidgetConfig,
+  resolveTablePrefix,
+} from './_shared';
 
 describe('resolveTablePrefix & getTableNames', () => {
   it('returns empty prefix and default table names when unset', () => {
@@ -61,5 +69,34 @@ describe('normalizeTagConfig', () => {
       aliases: { '杂项/麻将': '麻将' },
       summaryLevels: { 杂项: 1, 餐饮: 2 },
     });
+  });
+
+  it('detects duplicate display names across distinct raw tags and existing unaliased tags', () => {
+    expect(findTagAliasConflicts({ '杂项/麻将': '麻将' }, ['杂项/麻将', '餐饮'])).toEqual([]);
+
+    const dupTwo = findTagAliasConflicts(
+      { '杂项/麻将': '麻将', '娱乐/麻将': '麻将' },
+      ['杂项/麻将', '娱乐/麻将']
+    );
+    expect(dupTwo).toHaveLength(1);
+    expect(dupTwo[0].displayName).toBe('麻将');
+    expect(dupTwo[0].rawTags.sort()).toEqual(['娱乐/麻将', '杂项/麻将']);
+
+    const dupExisting = findTagAliasConflicts(
+      { '杂项/麻将': '麻将' },
+      ['杂项/麻将', '麻将']
+    );
+    expect(dupExisting).toHaveLength(1);
+    expect(dupExisting[0].displayName).toBe('麻将');
+  });
+});
+
+describe('normalizeWidgetConfig', () => {
+  it('defaults to bento and normalizes all 4 supported themes', () => {
+    expect(normalizeWidgetConfig(undefined)).toEqual(DEFAULT_WIDGET_CONFIG);
+    expect(normalizeWidgetConfig({ theme: 'paper' })).toEqual({ theme: 'paper' });
+    expect(normalizeWidgetConfig(JSON.stringify({ theme: 'lcd' }))).toEqual({ theme: 'lcd' });
+    expect(normalizeWidgetConfig({ theme: 'platinum' })).toEqual({ theme: 'platinum' });
+    expect(normalizeWidgetConfig({ theme: 'invalid' })).toEqual({ theme: 'bento' });
   });
 });

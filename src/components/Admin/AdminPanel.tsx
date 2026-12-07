@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import type { ActivityLog, ApiRequestLog, TagConfig, Transaction, TransactionKind } from '../../types';
+import type {
+  ActivityLog,
+  ApiRequestLog,
+  TagConfig,
+  Transaction,
+  TransactionKind,
+  WidgetConfig,
+} from '../../types';
 import { queryClient } from '../../lib/query-client';
 import { queryKeys } from '../../lib/queries';
 import { ApiError, fetchActivityLogs, fetchApiLogs, fetchTransactions } from '../../lib/api-client';
@@ -22,6 +29,7 @@ import { AddTransactionModal } from './AddTransactionModal';
 import { CsvExportModal } from './CsvExportModal';
 import { CsvImportModal } from './CsvImportModal';
 import { TagManagementTab } from './TagManagementTab';
+import { WidgetSettingsTab } from './WidgetSettingsTab';
 
 interface AdminPanelProps {
   isOpen: boolean;
@@ -30,6 +38,9 @@ interface AdminPanelProps {
   tagConfig?: TagConfig;
   savingTagConfig?: boolean;
   onSaveTagConfig?: (nextConfig: TagConfig) => Promise<void>;
+  widgetConfig?: WidgetConfig;
+  savingWidgetConfig?: boolean;
+  onSaveWidgetConfig?: (nextConfig: WidgetConfig) => Promise<void>;
   onRefresh?: () => Promise<void>;
   onBatchSave: (items: Transaction[], deletedIds: string[]) => Promise<void>;
   onLogout: () => void;
@@ -52,11 +63,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   tagConfig = DEFAULT_TAG_CONFIG,
   savingTagConfig = false,
   onSaveTagConfig,
+  widgetConfig = { theme: 'bento' },
+  savingWidgetConfig = false,
+  onSaveWidgetConfig,
   onRefresh,
   onBatchSave,
   onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<'data' | 'tags' | 'log' | 'reqlog' | 'general'>('data');
+  const [activeTab, setActiveTab] = useState<'data' | 'tags' | 'widget' | 'log' | 'reqlog' | 'general'>('data');
 
   const [refreshingData, setRefreshingData] = useState(false);
   const [rows, setRows] = useState<Transaction[]>([]);
@@ -545,6 +559,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     [onSaveTagConfig]
   );
 
+  const handleSaveWidgetConfig = useCallback(
+    async (nextConfig: WidgetConfig) => {
+      if (!onSaveWidgetConfig) return;
+      await onSaveWidgetConfig(nextConfig);
+      const detailText = `iOS Widget 主题已更新为「${nextConfig.theme}」`;
+      setStatusMsg({ type: 'success', text: detailText });
+      setSqlToast({ title: 'iOS Widget 设置已保存', detail: detailText });
+      if (sqlToastTimerRef.current !== null) {
+        window.clearTimeout(sqlToastTimerRef.current);
+      }
+      sqlToastTimerRef.current = window.setTimeout(() => {
+        setSqlToast(null);
+        setStatusMsg(null);
+        sqlToastTimerRef.current = null;
+      }, 5000);
+    },
+    [onSaveWidgetConfig]
+  );
+
   if (!isOpen) return null;
 
   const isAllFilteredSelected =
@@ -579,6 +612,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             onClick={() => setActiveTab('tags')}
           >
             Tags (标签管理)
+          </button>
+          <button
+            type="button"
+            className={`pt-btn tab${activeTab === 'widget' ? ' on' : ''}`}
+            onClick={() => setActiveTab('widget')}
+          >
+            iOS Widget
           </button>
           <button
             type="button"
@@ -947,6 +987,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             tagConfig={tagConfig}
             saving={savingTagConfig}
             onSave={handleSaveTagConfig}
+          />
+        )}
+
+        {/* ==================== TAB 1.8: IOS WIDGET SETTINGS ==================== */}
+        {activeTab === 'widget' && (
+          <WidgetSettingsTab
+            transactions={transactions}
+            tagConfig={tagConfig}
+            widgetConfig={widgetConfig}
+            saving={savingWidgetConfig}
+            onSave={handleSaveWidgetConfig}
           />
         )}
 

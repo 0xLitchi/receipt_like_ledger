@@ -72,9 +72,12 @@ interface MediumBreakdownResult {
 
 interface WidgetExports {
   WIDGET_VERSION: string;
+  DEFAULT_CONFIG: Record<string, unknown>;
   WIDGET_RENDERERS: Record<string, unknown>;
   run: (loaderConfig?: Record<string, unknown>) => Promise<unknown>;
   normalizeWidgetTheme: (raw?: string) => string;
+  normalizeThemePref: (raw?: string) => string;
+  resolveWidgetTheme: (cfg?: Record<string, unknown>, serverWidgetConfig?: Record<string, unknown>) => string;
   normalizeTagConfig: (raw?: unknown) => {
     aliases: Record<string, string>;
     summaryLevels: Record<string, 1 | 2>;
@@ -126,8 +129,9 @@ describe('scriptable-widget/ledger_widget.js', () => {
     expect(typeof widget.run).toBe('function');
     expect(loaderSource).toContain("const MODULE_SIGNATURE = 'LEDGER_WIDGET_MODULE'");
     expect(loaderSource).toContain("const WIDGET_PATH = '/scriptable-widget/ledger_widget.js'");
-    expect(loaderSource).toContain("const THEME = 'lcd'");
+    expect(loaderSource).toContain("const THEME = 'AUTO'");
     expect(loaderSource).not.toContain('const LOADER_CONFIG');
+    expect(widget.DEFAULT_CONFIG.fontMono).toBe('DINAlternate-Bold');
   });
 
   it('computes current month category summary and negative diff vs last month', () => {
@@ -437,7 +441,7 @@ describe('scriptable-widget/ledger_widget.js', () => {
           prevCount: 20,
           kind: 'expense',
         },
-        cfg: { refreshMinutes: 30 },
+        cfg: { refreshMinutes: 30, theme: 'platinum' },
         meta: {},
       }) as MockListWidget;
 
@@ -599,6 +603,60 @@ describe('scriptable-widget/ledger_widget.js', () => {
       expect(medPlatTexts).toContain('2026-12');
       expect(medPlatTexts).toContain('住房');
       expect(medPlatTexts).toContain('-¥3,200.00');
+
+      // AUTO theme follows server widgetConfig; explicit theme overrides server
+      expect(freshWidget.resolveWidgetTheme({ theme: 'AUTO' }, { theme: 'paper' })).toBe('paper');
+      expect(freshWidget.resolveWidgetTheme({ theme: 'AUTO' }, { theme: 'bento' })).toBe('bento');
+      expect(freshWidget.resolveWidgetTheme({ theme: 'lcd' }, { theme: 'paper' })).toBe('lcd');
+      expect(freshWidget.resolveWidgetTheme({ theme: 'AUTO' }, undefined)).toBe('bento');
+
+      // Render Bento & Paper themes (Small + Medium) with DINAlternate-Bold font
+      for (const theme of ['bento', 'paper']) {
+        const sm = freshWidget.renderWidgetByFamily('small', {
+          summary: {
+            month: '2026-12',
+            prevMonth: '2026-11',
+            prevMonthLabel: '11月',
+            displayCategory: '麻将',
+            currentTotal: 287.95,
+            prevTotal: 258.0,
+            diff: 29.95,
+            currentCount: 24,
+            prevCount: 20,
+            kind: 'expense',
+          },
+          cfg: { refreshMinutes: 30, theme: 'AUTO' },
+          widgetConfig: { theme },
+          meta: {},
+        }) as MockListWidget;
+        const smNodes: MockNode[] = [];
+        const walkSm = (n: MockNode) => {
+          if (n.kind === 'text') smNodes.push(n);
+          for (const c of n.children || []) walkSm(c);
+        };
+        walkSm(sm.root);
+        expect(smNodes.find((t) => t.text === '麻将')).toBeDefined();
+        expect(smNodes.find((t) => t.text === '-¥287.95')?.font?.name).toBe('DINAlternate-Bold');
+
+        const md = freshWidget.renderWidgetByFamily('medium', {
+          transactions: decTxs,
+          breakdown,
+          tagConfig: tagCfg,
+          cfg: { refreshMinutes: 30, theme: 'AUTO' },
+          widgetConfig: { theme },
+          meta: {},
+        }) as MockListWidget;
+        const mdTexts: string[] = [];
+        const walkMd = (n: MockNode) => {
+          if (n.kind === 'text' && n.text) mdTexts.push(n.text);
+          for (const c of n.children || []) walkMd(c);
+        };
+        walkMd(md.root);
+        expect(mdTexts).toContain('2026-12');
+        expect(mdTexts).toContain('工资');
+        expect(mdTexts).toContain('+¥15,800.00');
+        expect(mdTexts).toContain('麻将');
+      }
     } finally {
       Object.assign(globals, prev);
     }

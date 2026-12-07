@@ -8,9 +8,10 @@ import {
   fetchAppSettings,
   fetchTransactions,
   saveTagConfig,
+  saveWidgetConfig,
   updateTransaction,
 } from '../lib/api-client';
-import type { ActivityLog, ApiRequestLog, TagConfig, Transaction } from '../types';
+import type { ActivityLog, ApiRequestLog, TagConfig, Transaction, WidgetConfig } from '../types';
 
 export const queryKeys = {
   transactions: ['transactions'] as const,
@@ -39,6 +40,18 @@ export function useTagConfigMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (tagConfig: TagConfig) => saveTagConfig(tagConfig),
+    onSuccess: (nextSettings) => {
+      qc.setQueryData(queryKeys.settings, nextSettings);
+      void qc.invalidateQueries({ queryKey: queryKeys.transactions });
+      void qc.invalidateQueries({ queryKey: queryKeys.activityLogs });
+    },
+  });
+}
+
+export function useWidgetConfigMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (widgetConfig: WidgetConfig) => saveWidgetConfig(widgetConfig),
     onSuccess: (nextSettings) => {
       qc.setQueryData(queryKeys.settings, nextSettings);
       void qc.invalidateQueries({ queryKey: queryKeys.transactions });

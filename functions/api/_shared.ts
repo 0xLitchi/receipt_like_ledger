@@ -67,7 +67,7 @@ export interface ApiRequestLogRow {
 }
 
 export interface TagConfig {
-  /** 原始标签 -> 前端展示与汇总重写名称（如 { "杂项/麻将": "麻将" }） */
+  /** 原始标签 -> 前端展示重写名称（仅改显示，不影响原始汇总分组；如 { "杂项/麻将": "麻将" }） */
   aliases: Record<string, string>;
   /** 一级分类汇总层级：1 = 按一级汇总，2 = 按二级分类汇总（默认仅“杂项”为 2） */
   summaryLevels: Record<string, 1 | 2>;
@@ -76,6 +76,99 @@ export interface TagConfig {
 export const DEFAULT_TAG_CONFIG: TagConfig = {
   aliases: {},
   summaryLevels: { 杂项: 2 },
+};
+
+export type WidgetTheme = 'bento' | 'paper' | 'lcd' | 'platinum';
+
+export const ALLOWED_WIDGET_THEMES: readonly WidgetTheme[] = ['bento', 'paper', 'lcd', 'platinum'];
+
+export interface WidgetConfig {
+  theme: WidgetTheme;
+}
+
+export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
+  theme: 'bento',
+};
+
+const WIDGET_THEME_ALIASES: Record<string, WidgetTheme> = {
+  bento: 'bento',
+  '2': 'bento',
+  paper: 'paper',
+  warm: 'paper',
+  '3': 'paper',
+  lcd: 'lcd',
+  c: 'lcd',
+  retro: 'lcd',
+  pocket: 'lcd',
+  platinum: 'platinum',
+  classic: 'platinum',
+  mac: 'platinum',
+};
+
+export const normalizeWidgetThemeValue = (raw: unknown): WidgetTheme => {
+  const key = String(raw ?? '').trim().toLowerCase();
+  return WIDGET_THEME_ALIASES[key] || DEFAULT_WIDGET_CONFIG.theme;
+};
+
+export const normalizeWidgetConfig = (raw: unknown): WidgetConfig => {
+  let parsed: unknown = raw;
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (!trimmed) return { ...DEFAULT_WIDGET_CONFIG };
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return { theme: normalizeWidgetThemeValue(trimmed) };
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ...DEFAULT_WIDGET_CONFIG };
+  }
+  const obj = parsed as Record<string, unknown>;
+  return {
+    theme: normalizeWidgetThemeValue(obj.theme),
+  };
+};
+
+export interface DuplicateTagConflict {
+  displayName: string;
+  rawTags: string[];
+}
+
+/**
+ * 校验标签显示转换后的最终显示名称是否唯一（禁止不同原标签重命名为相同显示名称，
+ * 也禁止将原标签重命名为另一个已有原标签的默认显示名）。
+ */
+export const findTagAliasConflicts = (
+  aliases: Record<string, string>,
+  knownRawTags: Iterable<string> = []
+): DuplicateTagConflict[] => {
+  const allRawTags = new Set<string>();
+  for (const raw of knownRawTags) {
+    const trimmed = String(raw ?? '').trim();
+    if (trimmed) allRawTags.add(trimmed);
+  }
+  for (const rawKey of Object.keys(aliases)) {
+    const trimmed = String(rawKey ?? '').trim();
+    if (trimmed) allRawTags.add(trimmed);
+  }
+
+  const displayToRaws = new Map<string, string[]>();
+  for (const rawTag of allRawTags) {
+    const custom = String(aliases[rawTag] ?? '').trim();
+    const effective = custom || rawTag;
+    const list = displayToRaws.get(effective) || [];
+    list.push(rawTag);
+    displayToRaws.set(effective, list);
+  }
+
+  const conflicts: DuplicateTagConflict[] = [];
+  for (const [displayName, rawTags] of displayToRaws.entries()) {
+    if (rawTags.length > 1) {
+      conflicts.push({ displayName, rawTags });
+    }
+  }
+  return conflicts;
 };
 
 export const normalizeTagConfig = (raw: unknown): TagConfig => {
@@ -178,6 +271,30 @@ export const readTagConfig = async (
       aliases: {},
       summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels },
     };
+  }
+};
+
+export const readWidgetConfig = async (
+  db: D1Database | undefined,
+  env?: Pick<SharedEnv, 'DB_TABLE_PREFIX'>
+): Promise<WidgetConfig> => {
+  if (!db) {
+    return { ...DEFAULT_WIDGET_CONFIG };
+  }
+  try {
+    await ensureAppSettingsTable(db, env);
+    const { appSettings } = getTableNames(env);
+    const row = await db
+      .prepare(`SELECT value FROM ${appSettings} WHERE key = ?`)
+      .bind('widget_config')
+      .first<{ value?: string }>();
+    if (!row || typeof row.value !== 'string') {
+      return { ...DEFAULT_WIDGET_CONFIG };
+    }
+    return normalizeWidgetConfig(row.value);
+  } catch (e) {
+    console.warn('Failed to read widget_config', e);
+    return { ...DEFAULT_WIDGET_CONFIG };
   }
 };
 

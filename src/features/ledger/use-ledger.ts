@@ -135,17 +135,60 @@ export const rawSummaryKey = (
 };
 
 /**
- * 汇总键（含显示转换）：先按汇总层级计算原始汇总键，再应用标签显示转换规则。
- * 用于分类统计面板及「点击分类 → 过滤明细」的匹配。
+ * 汇总键（严格基于原始标签 + 汇总层级配置，不受“标签显示转换”影响）：
+ * 用于分类统计分组及「点击分类 → 过滤明细」的精确匹配。
  */
 export const summaryKey = (
   t: Pick<Transaction, 'category' | 'subcategory' | 'tx_type' | 'to_ledger'>,
   tagConfig?: TagConfig
-): string => {
-  const raw = rawSummaryKey(t, tagConfig);
-  if (isTransferTransaction(t)) return raw;
-  const alias = tagConfig?.aliases?.[raw]?.trim();
-  return alias || raw;
+): string => rawSummaryKey(t, tagConfig);
+
+/** 将原始汇总键映射为前端展示名称（未设置转换规则时保持原标签） */
+export const formatSummaryDisplayLabel = (rawKey: string, tagConfig?: TagConfig): string => {
+  const key = (rawKey || '').trim();
+  if (!key) return '';
+  const alias = tagConfig?.aliases?.[key]?.trim();
+  return alias || key;
+};
+
+export interface DuplicateTagConflict {
+  displayName: string;
+  rawTags: string[];
+}
+
+/**
+ * 检测标签显示转换后的最终显示名是否存在重名冲突（禁止不同标签重命名为相同名称）。
+ */
+export const findTagAliasConflicts = (
+  aliases: Record<string, string>,
+  knownRawTags: Iterable<string>
+): DuplicateTagConflict[] => {
+  const allRawTags = new Set<string>();
+  for (const raw of knownRawTags) {
+    const trimmed = String(raw ?? '').trim();
+    if (trimmed) allRawTags.add(trimmed);
+  }
+  for (const rawKey of Object.keys(aliases)) {
+    const trimmed = String(rawKey ?? '').trim();
+    if (trimmed) allRawTags.add(trimmed);
+  }
+
+  const displayToRaws = new Map<string, string[]>();
+  for (const rawTag of allRawTags) {
+    const custom = String(aliases[rawTag] ?? '').trim();
+    const effective = custom || rawTag;
+    const list = displayToRaws.get(effective) || [];
+    list.push(rawTag);
+    displayToRaws.set(effective, list);
+  }
+
+  const conflicts: DuplicateTagConflict[] = [];
+  for (const [displayName, rawTags] of displayToRaws.entries()) {
+    if (rawTags.length > 1) {
+      conflicts.push({ displayName, rawTags });
+    }
+  }
+  return conflicts;
 };
 
 /**
@@ -305,7 +348,9 @@ export function filterTransactions(
     }
 
     if (keyword) {
-      const haystack = `${t.title} ${t.member} ${categoryLabel(t)} ${displayCategoryLabel(t, tagConfig)} ${summaryKey(t, tagConfig)} ${t.ledger} ${t.to_ledger || ''} ${t.counterpartyLedger || ''}`.toLowerCase();
+      const rawKey = summaryKey(t, tagConfig);
+      const displaySummary = formatSummaryDisplayLabel(rawKey, tagConfig);
+      const haystack = `${t.title} ${t.member} ${categoryLabel(t)} ${displayCategoryLabel(t, tagConfig)} ${rawKey} ${displaySummary} ${t.ledger} ${t.to_ledger || ''} ${t.counterpartyLedger || ''}`.toLowerCase();
       if (!haystack.includes(keyword)) return false;
     }
     return true;

@@ -3,6 +3,7 @@ import type { DateGroup, LedgerFilters, LedgerType, SummaryStats, TagConfig, Tra
 import {
   computeCategoryBarWidths,
   displayCategoryLabel,
+  formatSummaryDisplayLabel,
   isTransferTransaction,
   normalizeLedgerName,
   summaryKey,
@@ -31,6 +32,7 @@ interface LedgerDeskProps {
 }
 
 interface BreakdownRow {
+  rawKey: string;
   name: string;
   netTotal: number;
   absVal: number;
@@ -155,8 +157,9 @@ export const LedgerDesk: React.FC<LedgerDeskProps> = ({
       map.set(key, cur);
     });
 
-    const list: BreakdownRow[] = Array.from(map.entries()).map(([name, v]) => ({
-      name,
+    const list: BreakdownRow[] = Array.from(map.entries()).map(([rawKey, v]) => ({
+      rawKey,
+      name: formatSummaryDisplayLabel(rawKey, tagConfig),
       netTotal: v.net,
       absVal: Math.abs(v.net),
       count: v.count,
@@ -332,7 +335,7 @@ export const LedgerDesk: React.FC<LedgerDeskProps> = ({
             <span>筛选:</span>
             {filters.category !== 'ALL' && (
               <span className="pt-chip">
-                分类 <b>{filters.category}</b>
+                分类 <b>{formatSummaryDisplayLabel(filters.category, tagConfig)}</b>
                 <button
                   type="button"
                   aria-label="清除分类筛选"
@@ -436,17 +439,17 @@ export const LedgerDesk: React.FC<LedgerDeskProps> = ({
             <div className="none">{isAllMonths ? '暂无分类数据' : '本月暂无分类数据'}</div>
           ) : (
             categoryRows.map((item, idx) => {
-              const isSelected = filters.category === item.name;
+              const isSelected = filters.category === item.rawKey;
               const catAmtText = hasFullAccess ? formatCurrency(item.netTotal, true, false) : '***.**';
               return (
                 <button
-                  key={item.name}
+                  key={item.rawKey}
                   type="button"
                   className={`pt-row clickable${isSelected ? ' selected' : ''}`}
                   aria-pressed={isSelected}
                   title={isSelected ? '点击取消分类筛选' : `按 ${item.name} 筛选`}
                   onClick={() =>
-                    onPatchFilters({ category: isSelected ? 'ALL' : item.name })
+                    onPatchFilters({ category: isSelected ? 'ALL' : item.rawKey })
                   }
                 >
                   <span className="lab">

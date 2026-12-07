@@ -6,10 +6,14 @@ import {
   useTagConfigMutation,
   useTransactionMutations,
   useTransactionsQuery,
+  useWidgetConfigMutation,
 } from '../lib/queries';
 import { DEFAULT_TAG_CONFIG, normalizeTagConfig } from '../features/ledger/use-ledger';
 import { queryClient } from '../lib/query-client';
 import { checkAdminSession, logoutAdmin, tokenStore } from '../lib/api-client';
+import type { WidgetConfig } from '../types';
+
+const DEFAULT_WIDGET_CONFIG: WidgetConfig = { theme: 'bento' };
 
 export const AdminPage: React.FC = () => {
   const navigate = useNavigate();
@@ -17,8 +21,13 @@ export const AdminPage: React.FC = () => {
   const { data: settingsData, refetch: refetchSettings } = useAppSettingsQuery();
   const { batch } = useTransactionMutations();
   const tagConfigMutation = useTagConfigMutation();
+  const widgetConfigMutation = useWidgetConfigMutation();
   const tagConfig = React.useMemo(
     () => normalizeTagConfig(settingsData?.tag_config ?? data?.tagConfig ?? DEFAULT_TAG_CONFIG),
+    [settingsData, data]
+  );
+  const widgetConfig = React.useMemo<WidgetConfig>(
+    () => settingsData?.widget_config ?? data?.widgetConfig ?? DEFAULT_WIDGET_CONFIG,
     [settingsData, data]
   );
 
@@ -54,6 +63,11 @@ export const AdminPage: React.FC = () => {
       savingTagConfig={tagConfigMutation.isPending}
       onSaveTagConfig={async (nextConfig) => {
         await tagConfigMutation.mutateAsync(nextConfig);
+      }}
+      widgetConfig={widgetConfig}
+      savingWidgetConfig={widgetConfigMutation.isPending}
+      onSaveWidgetConfig={async (nextConfig) => {
+        await widgetConfigMutation.mutateAsync(nextConfig);
       }}
       onRefresh={async () => {
         await Promise.all([refetch(), refetchSettings()]);
