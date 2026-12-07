@@ -521,6 +521,11 @@ export const WidgetSettingsTab: React.FC<WidgetSettingsTabProps> = ({
                 <code>theme=bento</code> / <code>theme=paper</code> / <code>theme=lcd</code> /{' '}
                 <code>theme=platinum</code>。
               </div>
+              <div>
+                3. 小组件已关闭点击跳转网页；如需点击桌面小组件完全无动作，请长按小组件 →{' '}
+                <b>编辑小组件 → 交互时 (When Interacting)</b> 选择 <code>打开 URL (Open URL)</code>{' '}
+                并将 URL 留空。
+              </div>
             </div>
           </section>
         </div>

@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.4.4 */
+/* LEDGER_WIDGET_MODULE v1.4.5 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 桌面小组件（Small 2×2 & Medium 4×2）
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME;theme=paper
  */
 
-const WIDGET_VERSION = '1.4.4';
+const WIDGET_VERSION = '1.4.5';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -911,14 +911,6 @@ function buildApiUrl(cfg) {
   return endpoint;
 }
 
-function buildWebAppUrl(cfg) {
-  if (!cfg.baseUrl) return '';
-  if (cfg.accessToken) {
-    return `${cfg.baseUrl}/?token=${encodeURIComponent(cfg.accessToken)}`;
-  }
-  return `${cfg.baseUrl}/`;
-}
-
 async function fetchTransactions(cfg) {
   const url = buildApiUrl(cfg);
   const req = new Request(url);
@@ -1321,17 +1313,13 @@ function drawLcdDashedRule(widthPt = 120) {
 // 7. 多尺寸组件渲染与分发（支持 platinum / lcd 双主题）
 // ============================================================================
 
-function createLcdWidgetShell(titleText, webUrl, family = 'small') {
+function createLcdWidgetShell(titleText, family = 'small') {
   const shellFamily = SHELL_FAMILIES.has(family) ? family : 'small';
   const m = getLcdShellMetrics(shellFamily);
   const widget = new ListWidget();
   widget.backgroundColor = col(HEX.lcdCaseTop);
   widget.backgroundImage = drawLcdWindowBg(m);
   widget.setPadding(m.padTop, m.padLeft, m.padBottom, m.padRight);
-
-  if (webUrl) {
-    widget.url = webUrl;
-  }
 
   // 顶部月份标题行（居中显示，不含多余装饰字样）
   const headerRow = widget.addStack();
@@ -1360,17 +1348,13 @@ function createLcdWidgetShell(titleText, webUrl, family = 'small') {
   return { widget, body: widget, metrics: m };
 }
 
-function createPlatinumWidgetShell(titleText, webUrl, family = 'small') {
+function createPlatinumWidgetShell(titleText, family = 'small') {
   const shellFamily = SHELL_FAMILIES.has(family) ? family : 'small';
   const m = getPlatinumShellMetrics(shellFamily);
   const widget = new ListWidget();
   widget.backgroundColor = col(HEX.g400);
   widget.backgroundImage = drawPlatinumWindowBg(m);
   widget.setPadding(m.padTop, m.padLeft, m.padBottom, m.padRight);
-
-  if (webUrl) {
-    widget.url = webUrl;
-  }
 
   // 顶部 Platinum 标题栏：左右等宽安全留白 + 双侧弹性 Spacer，确保标题绝对居中
   const titlebar = widget.addStack();
@@ -1423,7 +1407,6 @@ function renderSmallLcdWidget({ summary, cfg, widgetConfig = null, meta = {} }) 
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const { widget, body, metrics } = createLcdWidgetShell(
     `${summary.month}${titleSuffix}`,
-    buildWebAppUrl(cfg),
     'small'
   );
 
@@ -1526,8 +1509,6 @@ function renderSmallBentoWidget({ summary, cfg, widgetConfig = null, meta = {} }
   const widget = new ListWidget();
   widget.backgroundColor = col(HEX.bentoBg);
   widget.setPadding(pad, pad, pad, pad);
-  const webUrl = buildWebAppUrl(cfg);
-  if (webUrl) widget.url = webUrl;
 
   // 上方主白卡（月份 + 笔数 + 分类 + 大金额）
   const mainCard = widget.addStack();
@@ -1630,8 +1611,6 @@ function renderSmallPaperWidget({ summary, cfg, widgetConfig = null, meta = {} }
   const widget = new ListWidget();
   widget.backgroundColor = col(HEX.paperBg);
   widget.setPadding(padY, padX, padY, padX);
-  const webUrl = buildWebAppUrl(cfg);
-  if (webUrl) widget.url = webUrl;
 
   // 顶栏：月份 + 笔数
   const hdrRow = widget.addStack();
@@ -1754,7 +1733,6 @@ function renderSmallWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const { widget, body } = createPlatinumWidgetShell(
     `${summary.month}${titleSuffix}`,
-    buildWebAppUrl(cfg),
     'small'
   );
 
@@ -1855,8 +1833,8 @@ function renderPlaceholderWidget(family, label, { summary, cfg, widgetConfig = n
   const theme = resolveWidgetTheme(cfg, widgetConfig);
   const isLcd = theme === 'lcd';
   const { widget, body } = isLcd
-    ? createLcdWidgetShell(`${summary.month} ${label}`, buildWebAppUrl(cfg), family)
-    : createPlatinumWidgetShell(`${summary.month} ${label}`, buildWebAppUrl(cfg), family);
+    ? createLcdWidgetShell(`${summary.month} ${label}`, family)
+    : createPlatinumWidgetShell(`${summary.month} ${label}`, family);
 
   const pill = body.addStack();
   pill.backgroundColor = col(isLcd ? HEX.lcdPillBg : HEX.lav);
@@ -1946,8 +1924,6 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
   const widget = new ListWidget();
   widget.backgroundColor = col(HEX.bentoBg);
   widget.setPadding(pad, pad, pad, pad);
-  const webUrl = buildWebAppUrl(cfg);
-  if (webUrl) widget.url = webUrl;
 
   // D3 极简居中月份顶栏（无底框、去掉右上角笔数汇总）
   const hdr = widget.addStack();
@@ -2040,8 +2016,6 @@ function renderMediumPaperWidget({ data, cfg, titleText }) {
   const widget = new ListWidget();
   widget.backgroundColor = col(HEX.paperBg);
   widget.setPadding(padY, padX, padY, padX);
-  const webUrl = buildWebAppUrl(cfg);
-  if (webUrl) widget.url = webUrl;
 
   const hdr = widget.addStack();
   hdr.layoutHorizontally();
@@ -2146,11 +2120,10 @@ function renderMediumWidget({
   }
 
   const isLcd = theme === 'lcd';
-  const webUrl = buildWebAppUrl(cfg);
 
   const { widget, body, metrics } = isLcd
-    ? createLcdWidgetShell(titleText, webUrl, 'medium')
-    : createPlatinumWidgetShell(titleText, webUrl, 'medium');
+    ? createLcdWidgetShell(titleText, 'medium')
+    : createPlatinumWidgetShell(titleText, 'medium');
 
   const ruleHex = isLcd ? HEX.lcdRule : HEX.g300;
 
@@ -2216,8 +2189,6 @@ function renderExtraLargeWidget(ctx) {
 /** 锁屏组件（Accessory）预留入口 — 后续扩展可直接替换此函数实现 */
 function renderAccessoryWidget(family, { summary, cfg }) {
   const widget = new ListWidget();
-  const webUrl = buildWebAppUrl(cfg);
-  if (webUrl) widget.url = webUrl;
 
   const signedAmount = formatSignedYen(summary.currentTotal, summary.kind);
   if (family === 'accessoryInline') {
@@ -2253,7 +2224,7 @@ function renderWidgetByFamily(family, ctx) {
   return renderer(ctx);
 }
 
-function renderStatusWidget(titleText, heading, message, webUrl, family = 'small', theme = DEFAULT_THEME) {
+function renderStatusWidget(titleText, heading, message, family = 'small', theme = DEFAULT_THEME) {
   const shellFamily = SHELL_FAMILIES.has(family) ? family : 'small';
   const resolved = normalizeWidgetTheme(theme);
   if (resolved === 'bento' || resolved === 'paper') {
@@ -2261,7 +2232,6 @@ function renderStatusWidget(titleText, heading, message, webUrl, family = 'small
     const widget = new ListWidget();
     widget.backgroundColor = col(isBento ? HEX.bentoBg : HEX.paperBg);
     widget.setPadding(12, 12, 12, 12);
-    if (webUrl) widget.url = webUrl;
 
     const card = widget.addStack();
     card.layoutVertically();
@@ -2300,8 +2270,8 @@ function renderStatusWidget(titleText, heading, message, webUrl, family = 'small
 
   const isLcd = resolved === 'lcd';
   const { widget, body } = isLcd
-    ? createLcdWidgetShell(titleText, webUrl, shellFamily)
-    : createPlatinumWidgetShell(titleText, webUrl, shellFamily);
+    ? createLcdWidgetShell(titleText, shellFamily)
+    : createPlatinumWidgetShell(titleText, shellFamily);
 
   const pill = body.addStack();
   pill.backgroundColor = col(isLcd ? HEX.lcdPillBg : HEX.lav);
@@ -2413,7 +2383,7 @@ async function run(loaderConfig = {}) {
           meta: { isMock: true },
         });
       } else {
-        widget = renderStatusWidget('未配置', '缺少地址', '请在 loader 中配置 baseUrl', '', family, resolveWidgetTheme(cfg));
+        widget = renderStatusWidget('未配置', '缺少地址', '请在 loader 中配置 baseUrl', family, resolveWidgetTheme(cfg));
       }
     } else {
       const resp = await fetchTransactions(cfg);
@@ -2424,7 +2394,6 @@ async function run(loaderConfig = {}) {
           currentYearMonth(),
           '未授权',
           '数据已脱敏，请在 loader 中配置 accessToken 或 adminToken',
-          buildWebAppUrl(cfg),
           family,
           resolvedTheme
         );
@@ -2455,7 +2424,6 @@ async function run(loaderConfig = {}) {
       currentYearMonth(),
       '加载失败',
       errMsg.slice(0, 80),
-      buildWebAppUrl(cfg),
       family,
       resolveWidgetTheme(cfg)
     );

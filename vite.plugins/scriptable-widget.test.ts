@@ -673,10 +673,11 @@ describe('scriptable-widget/ledger_widget.js', () => {
             prevCount: 20,
             kind: 'expense',
           },
-          cfg: { refreshMinutes: 30, theme: 'AUTO' },
+          cfg: { baseUrl: 'https://demo.pages.dev', refreshMinutes: 30, theme: 'AUTO' },
           widgetConfig: { theme },
           meta: {},
         }) as MockListWidget;
+        expect(sm.url).toBeUndefined();
         const smNodes: MockNode[] = [];
         const walkSm = (n: MockNode) => {
           if (n.kind === 'text') smNodes.push(n);
@@ -690,10 +691,11 @@ describe('scriptable-widget/ledger_widget.js', () => {
           transactions: decTxs,
           breakdown,
           tagConfig: tagCfg,
-          cfg: { refreshMinutes: 30, theme: 'AUTO' },
+          cfg: { baseUrl: 'https://demo.pages.dev', refreshMinutes: 30, theme: 'AUTO' },
           widgetConfig: { theme },
           meta: {},
         }) as MockListWidget;
+        expect(md.url).toBeUndefined();
         const mdNodes: MockNode[] = [];
         const walkMd = (n: MockNode) => {
           if (n.kind === 'text' && n.text) mdNodes.push(n);
