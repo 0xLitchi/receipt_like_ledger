@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import {
+  SCRIPTABLE_DEVICE_PRESETS,
+  simulateLedgerWidgets,
+  type SimStackNode,
+  type SimTextNode,
+  type SimWidgetNode,
+} from './scriptable-simulator';
+import type { TagConfig, Transaction, WidgetTheme } from '../../types';
+
+function collectTexts(nodes: SimWidgetNode[], out: SimTextNode[] = []): SimTextNode[] {
+  for (const node of nodes) {
+    if (node.kind === 'text') out.push(node);
+    else if (node.kind === 'stack') collectTexts(node.children, out);
+  }
+  return out;
+}
+
+function collectStacks(nodes: SimWidgetNode[], out: SimStackNode[] = []): SimStackNode[] {
+  for (const node of nodes) {
+    if (node.kind === 'stack') {
+      out.push(node);
+      collectStacks(node.children, out);
+    }
+  }
+  return out;
+}
+
+const SAMPLE_TXS: Transaction[] = [
+  {
+    id: '1',
+    title: '物业电费',
+    date: '2026-12-01',
+    amount: -3870.72,
+    member: 'A',
+    category: '账单',
+    subcategory: '',
+    ledger: 'Default',
+    tx_type: 'normal',
+  },
+  {
+    id: '2',
+    title: '报销',
+    date: '2026-12-02',
+    amount: 1900,
+    member: 'A',
+    category: '杂项',
+    subcategory: '其它',
+    ledger: 'Default',
+    tx_type: 'normal',
+  },
+  {
+    id: '3',
+    title: '机票',
+    date: '2026-12-03',
+    amount: -1785,
+    member: 'A',
+    category: 'Trip Fund',
+    subcategory: '',
+    ledger: 'Default',
+    tx_type: 'normal',
+  },
+  {
+    id: '4',
+    title: '牌局',
+    date: '2026-12-04',
+    amount: -339.5,
+    member: 'A',
+    category: '杂项',
+    subcategory: '麻将',
+    ledger: 'Default',
+    tx_type: 'normal',
+  },
+];
+
+const TAG_CFG: TagConfig = {
+  aliases: { '杂项/麻将': '麻将' },
+  summaryLevels: { 杂项: 2 },
+};
+
+describe('scriptable-simulator', () => {
+  it('renders real ledger_widget.js across all 4 themes with flexible 50/50 Medium columns', () => {
+    const themes: WidgetTheme[] = ['bento', 'paper', 'lcd', 'platinum'];
+
+    for (const theme of themes) {
+      const res = simulateLedgerWidgets({
+        transactions: SAMPLE_TXS,
+        tagConfig: TAG_CFG,
+        theme,
+        devicePresetId: 'iphone-large-icons',
+        now: new Date(2026, 11, 7),
+      });
+
+      expect(res.month).toBe('2026-12');
+      expect(res.isFallbackDemo).toBe(false);
+      expect(res.medium.rows).toBe(2);
+      expect(res.medium.width).toBe(376);
+      expect(res.medium.height).toBe(178);
+
+      const medTexts = collectTexts(res.medium.widget.children).map((t) => t.text);
+      expect(medTexts).toContain('2026-12');
+      expect(medTexts).toContain('账单');
+      expect(medTexts).toContain('-¥3,870.72');
+      expect(medTexts).toContain('麻将');
+      expect(medTexts).toContain('-¥339.50');
+      expect(medTexts.some((t) => t.includes('分类汇总'))).toBe(false);
+
+      // 验证单元格采用 width=0 弹性宽度，避免在大图标/宽屏机型下偏左
+      const stacks = collectStacks(res.medium.widget.children);
+      const billCell = stacks.find((s) =>
+        s.children.some((c) => c.kind === 'text' && c.text === '账单')
+      );
+      expect(billCell).toBeDefined();
+      expect(billCell?.size?.width).toBe(0);
+      expect(billCell?.children.some((c) => c.kind === 'spacer' && c.length === null)).toBe(true);
+
+      if (theme === 'lcd' || theme === 'platinum') {
+        expect(res.small.widget.backgroundImage).not.toBeNull();
+        expect(res.medium.widget.backgroundImage).not.toBeNull();
+      }
+    }
+  });
+
+  it('supports all device presets and falls back to demo data when transactions are empty', () => {
+    for (const preset of SCRIPTABLE_DEVICE_PRESETS) {
+      const res = simulateLedgerWidgets({
+        transactions: [],
+        tagConfig: { aliases: {}, summaryLevels: {} },
+        theme: 'paper',
+        devicePresetId: preset.id,
+        now: new Date(2026, 11, 7),
+      });
+
+      expect(res.isFallbackDemo).toBe(true);
+      expect(res.small.width).toBe(preset.small.width);
+      expect(res.medium.width).toBe(preset.medium.width);
+      expect(res.outerRadius).toBeGreaterThanOrEqual(24);
+    }
+  });
+});

@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.4.2 */
+/* LEDGER_WIDGET_MODULE v1.4.3 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 桌面小组件（Small 2×2 & Medium 4×2）
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME;theme=paper
  */
 
-const WIDGET_VERSION = '1.4.2';
+const WIDGET_VERSION = '1.4.3';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -936,13 +936,13 @@ function getWidgetCanvasMetrics(family = 'small') {
   }
 
   const isPad = screenW >= 744;
-  const isMaxPhone = !isPad && screenW >= 428;
-  const isPro16Phone = !isPad && screenW >= 400 && screenW < 428;
+  // iPhone 16 Pro (402pt)、iPhone Air (420pt)、Pro Max (428/430/440pt) 统一采用 170 / 364 / 382 网格
+  const isLargePhone = !isPad && screenW >= 400;
   const isCompactPhone = !isPad && screenW <= 375;
 
-  const smallSide = isMaxPhone ? 170 : isPro16Phone ? 162 : isCompactPhone ? 155 : 158;
-  const medW = isMaxPhone ? 364 : isPro16Phone ? 344 : isCompactPhone ? 329 : isPad ? 330 : 338;
-  const largeH = isMaxPhone ? 382 : isPro16Phone ? 366 : isCompactPhone ? 345 : 354;
+  const smallSide = isLargePhone ? 170 : isCompactPhone ? 155 : 158;
+  const medW = isLargePhone ? 364 : isCompactPhone ? 329 : isPad ? 330 : 338;
+  const largeH = isLargePhone ? 382 : isCompactPhone ? 345 : 354;
 
   if (family === 'medium') return { w: medW, h: smallSide, smallSide };
   if (family === 'large') return { w: medW, h: largeH, smallSide };
@@ -1398,8 +1398,10 @@ function renderSmallLcdWidget({ summary, cfg, meta = {} }) {
   // LCD 虚线分隔
   const dashRow = body.addStack();
   dashRow.layoutHorizontally();
+  dashRow.addSpacer();
   const dashImg = dashRow.addImage(drawLcdDashedRule(metrics.contentWidth));
   dashImg.imageSize = new Size(metrics.contentWidth, 1);
+  dashRow.addSpacer();
 
   body.addSpacer(5);
 
@@ -1624,8 +1626,10 @@ function renderSmallPaperWidget({ summary, cfg, meta = {} }) {
   // 虚线分隔
   const dashRow = widget.addStack();
   dashRow.layoutHorizontally();
+  dashRow.addSpacer();
   const dashImg = dashRow.addImage(drawDashedRule(contentW, HEX.paperDash));
   dashImg.imageSize = new Size(contentW, 1);
+  dashRow.addSpacer();
 
   widget.addSpacer(6);
 
@@ -1814,11 +1818,12 @@ function renderPlaceholderWidget(family, label, { summary, cfg, widgetConfig = n
   return widget;
 }
 
-function renderMediumCell(parent, item, { colW, rowH, grid, theme }) {
+function renderMediumCell(parent, item, { rowH, grid, theme }) {
   const cell = parent.addStack();
   cell.layoutHorizontally();
   cell.centerAlignContent();
-  cell.size = new Size(colW, rowH);
+  // width=0 交给 SwiftUI/Scriptable 按可用宽度 50/50 均分，适配所有 iPhone 机型与大图标模式
+  cell.size = new Size(0, rowH);
   cell.setPadding(0, grid.cellPadX, 0, grid.cellPadX);
   cell.spacing = 4;
 
@@ -1860,7 +1865,7 @@ function renderMediumCell(parent, item, { colW, rowH, grid, theme }) {
  * 中号组件（4×2，方案 2：轻灰便当卡片 Soft Bento · D3 极简顶栏 + 雾感浅色小字金额）
  */
 function renderMediumBentoWidget({ data, cfg, titleText }) {
-  const { w, h } = getWidgetCanvasMetrics('medium');
+  const { h } = getWidgetCanvasMetrics('medium');
   const pad = 9;
   const widget = new ListWidget();
   widget.backgroundColor = col(HEX.bentoBg);
@@ -1898,9 +1903,7 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
     const rowCount = data.grid.rows;
     const gap = rowCount >= 4 ? 4 : 6;
     const tileRadius = rowCount >= 4 ? 9 : 13;
-    const innerW = w - pad * 2;
     const innerH = h - pad * 2 - 18;
-    const colW = Math.max(60, Math.floor((innerW - gap) / 2));
     const rowH = Math.max(18, Math.floor((innerH - gap * (rowCount - 1)) / rowCount));
 
     for (let r = 0; r < rowCount; r++) {
@@ -1915,7 +1918,8 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
         const tile = rowStack.addStack();
         tile.layoutHorizontally();
         tile.centerAlignContent();
-        tile.size = new Size(colW, rowH);
+        // width=0 结合内部弹性 Spacer，确保左右两张便当卡严格 50/50 占满整行并居中
+        tile.size = new Size(0, rowH);
         tile.backgroundColor = col(item ? HEX.bentoTile : HEX.bentoTileEmpty);
         tile.cornerRadius = tileRadius;
         tile.setPadding(0, 12, 0, 12);
@@ -1954,7 +1958,7 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
  * 中号组件（4×2，方案 3：暖纸极简账本 Warm Paper · D3 极简居中顶栏 + 雾感浅色小字金额）
  */
 function renderMediumPaperWidget({ data, cfg, titleText }) {
-  const { w, h } = getWidgetCanvasMetrics('medium');
+  const { h } = getWidgetCanvasMetrics('medium');
   const padX = 14;
   const padY = 11;
   const widget = new ListWidget();
@@ -1997,9 +2001,7 @@ function renderMediumPaperWidget({ data, cfg, titleText }) {
     widget.addSpacer();
   } else {
     const rowCount = data.grid.rows;
-    const tableW = w - padX * 2;
     const tableH = h - padY * 2 - 20;
-    const colW = Math.max(60, Math.floor((tableW - 1) / 2));
     const rowH = Math.max(17, Math.floor((tableH - (rowCount - 1)) / rowCount));
 
     for (let r = 0; r < rowCount; r++) {
@@ -2015,13 +2017,13 @@ function renderMediumPaperWidget({ data, cfg, titleText }) {
       rowStack.centerAlignContent();
       rowStack.spacing = 0;
 
-      renderMediumCell(rowStack, leftItem, { colW, rowH, grid: data.grid, theme: 'paper' });
+      renderMediumCell(rowStack, leftItem, { rowH, grid: data.grid, theme: 'paper' });
 
       const vLine = rowStack.addStack();
       vLine.backgroundColor = col(HEX.paperRule);
       vLine.size = new Size(1, Math.max(12, rowH - 6));
 
-      renderMediumCell(rowStack, rightItem, { colW, rowH, grid: data.grid, theme: 'paper' });
+      renderMediumCell(rowStack, rightItem, { rowH, grid: data.grid, theme: 'paper' });
     }
   }
 
@@ -2078,15 +2080,11 @@ function renderMediumWidget({
     emptyRow.addSpacer();
     body.addSpacer();
   } else {
-    const tableW = isLcd
-      ? metrics.contentWidth
-      : metrics.w - metrics.padLeft - metrics.padRight - 18;
     const tableH = isLcd
       ? metrics.h - metrics.padTop - metrics.padBottom - 20
       : metrics.h - metrics.padTop - metrics.titlebarHeight - 3 - metrics.padBottom - 14;
 
     const rowCount = data.grid.rows;
-    const colW = Math.max(60, Math.floor((tableW - 1) / 2));
     const rowH = Math.max(17, Math.floor((tableH - (rowCount - 1)) / rowCount));
 
     for (let r = 0; r < rowCount; r++) {
@@ -2103,13 +2101,13 @@ function renderMediumWidget({
       rowStack.centerAlignContent();
       rowStack.spacing = 0;
 
-      renderMediumCell(rowStack, leftItem, { colW, rowH, grid: data.grid, theme });
+      renderMediumCell(rowStack, leftItem, { rowH, grid: data.grid, theme });
 
       const vLine = rowStack.addStack();
       vLine.backgroundColor = col(ruleHex);
       vLine.size = new Size(1, rowH);
 
-      renderMediumCell(rowStack, rightItem, { colW, rowH, grid: data.grid, theme });
+      renderMediumCell(rowStack, rightItem, { rowH, grid: data.grid, theme });
     }
   }
 
@@ -2404,6 +2402,8 @@ const exported = {
   resolveMediumGridSpec,
   buildMonthlyCategoryBreakdown,
   renderWidgetByFamily,
+  getWidgetCanvasMetrics,
+  getWidgetOuterRadius,
   getPlatinumShellMetrics,
   getLcdShellMetrics,
   pickHeroFontSize,

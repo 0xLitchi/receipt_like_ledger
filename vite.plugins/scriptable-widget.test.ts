@@ -371,6 +371,7 @@ describe('scriptable-widget/ledger_widget.js', () => {
       textAlign?: string;
       cornerRadius?: number;
       padding?: number[];
+      size?: MockSize;
       imageSize?: MockSize;
       children?: MockNode[];
       addStack?: () => MockNode;
@@ -707,6 +708,22 @@ describe('scriptable-widget/ledger_widget.js', () => {
         expect(mdTexts).toContain('麻将');
         // D3 方案：2x3 时金额字号为 10pt
         expect(mdNodes.find((n) => n.text === '+¥15,800.00')?.font?.size).toBe(10);
+
+        // Medium 单元格必须使用弹性宽度 width=0，确保在所有机型和大图标模式下严格 50/50 居中
+        const cellStacks: MockNode[] = [];
+        const walkCells = (n: MockNode) => {
+          if (
+            n.kind === 'stack' &&
+            n.children?.some((c) => c.kind === 'text' && c.text === '工资')
+          ) {
+            cellStacks.push(n);
+          }
+          for (const c of n.children || []) walkCells(c);
+        };
+        walkCells(md.root);
+        expect(cellStacks.length).toBe(1);
+        expect(cellStacks[0]?.size?.width).toBe(0);
+        expect((cellStacks[0]?.size?.height ?? 0) > 0).toBe(true);
       }
     } finally {
       Object.assign(globals, prev);
