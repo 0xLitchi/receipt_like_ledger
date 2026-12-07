@@ -81,8 +81,18 @@ export interface TagConfig {
 
 export type WidgetTheme = 'bento' | 'paper' | 'lcd' | 'platinum';
 
+export type WidgetLayoutKey = 'small' | 'medium2x2' | 'medium2x3' | 'medium2x4' | 'medium2x5';
+
+export interface WidgetLayoutFontSpec {
+  labelFont: number;
+  amountFont: number;
+}
+
+export type WidgetFontSizes = Record<WidgetLayoutKey, WidgetLayoutFontSpec>;
+
 export interface WidgetConfig {
   theme: WidgetTheme;
+  fontSizes?: WidgetFontSizes;
 }
 
 export interface AppSettings {

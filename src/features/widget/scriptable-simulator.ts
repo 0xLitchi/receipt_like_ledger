@@ -1,5 +1,67 @@
 import ledgerWidgetSource from '../../../scriptable-widget/ledger_widget.js?raw';
-import type { TagConfig, Transaction, WidgetTheme } from '../../types';
+import type {
+  TagConfig,
+  Transaction,
+  WidgetFontSizes,
+  WidgetLayoutKey,
+  WidgetTheme,
+} from '../../types';
+
+export const DEFAULT_WIDGET_FONT_SIZES: WidgetFontSizes = {
+  small: { labelFont: 14.5, amountFont: 30 },
+  medium2x2: { labelFont: 13, amountFont: 10.5 },
+  medium2x3: { labelFont: 12, amountFont: 10 },
+  medium2x4: { labelFont: 11, amountFont: 9.5 },
+  medium2x5: { labelFont: 10, amountFont: 9 },
+};
+
+export const WIDGET_FONT_SIZE_BOUNDS: Record<
+  WidgetLayoutKey,
+  { label: [number, number]; amount: [number, number] }
+> = {
+  small: { label: [8, 24], amount: [14, 42] },
+  medium2x2: { label: [7, 20], amount: [7, 20] },
+  medium2x3: { label: [7, 20], amount: [7, 20] },
+  medium2x4: { label: [7, 20], amount: [7, 20] },
+  medium2x5: { label: [7, 20], amount: [7, 20] },
+};
+
+function clampFontSize(raw: unknown, fallback: number, [min, max]: [number, number]): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  const clamped = Math.min(max, Math.max(min, n));
+  return Math.round(clamped * 2) / 2;
+}
+
+export function normalizeWidgetFontSizes(raw?: Partial<WidgetFontSizes> | null): WidgetFontSizes {
+  const out: WidgetFontSizes = {
+    small: { ...DEFAULT_WIDGET_FONT_SIZES.small },
+    medium2x2: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x2 },
+    medium2x3: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x3 },
+    medium2x4: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x4 },
+    medium2x5: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x5 },
+  };
+  if (!raw || typeof raw !== 'object') return out;
+  const keys: WidgetLayoutKey[] = ['small', 'medium2x2', 'medium2x3', 'medium2x4', 'medium2x5'];
+  for (const key of keys) {
+    const spec = raw[key];
+    if (spec && typeof spec === 'object') {
+      out[key] = {
+        labelFont: clampFontSize(
+          spec.labelFont,
+          DEFAULT_WIDGET_FONT_SIZES[key].labelFont,
+          WIDGET_FONT_SIZE_BOUNDS[key].label
+        ),
+        amountFont: clampFontSize(
+          spec.amountFont,
+          DEFAULT_WIDGET_FONT_SIZES[key].amountFont,
+          WIDGET_FONT_SIZE_BOUNDS[key].amount
+        ),
+      };
+    }
+  }
+  return out;
+}
 
 export type SimWidgetFamily = 'small' | 'medium';
 
@@ -492,11 +554,16 @@ interface LoadedLedgerWidgetModule {
     prevCount: number;
     kind: 'expense' | 'income' | 'neutral';
   };
+  resolveMediumGridSpec: (
+    itemCount: number,
+    widgetConfig?: Record<string, unknown> | null
+  ) => { rows: number; cols: number; capacity: number; labelFont: number; amountFont: number; cellPadX: number };
   buildMonthlyCategoryBreakdown: (
     transactions: unknown[],
     cfg: Record<string, unknown>,
     now?: Date,
-    tagConfig?: TagConfig
+    tagConfig?: TagConfig,
+    widgetConfig?: Record<string, unknown> | null
   ) => {
     month: string;
     items: Array<{
@@ -515,6 +582,24 @@ interface LoadedLedgerWidgetModule {
       count: number;
       kind: 'expense' | 'income' | 'neutral';
     }>;
+    rows: Array<[
+      {
+        rawKey: string;
+        label: string;
+        net: number;
+        absAmount: number;
+        count: number;
+        kind: 'expense' | 'income' | 'neutral';
+      } | null,
+      {
+        rawKey: string;
+        label: string;
+        net: number;
+        absAmount: number;
+        count: number;
+        kind: 'expense' | 'income' | 'neutral';
+      } | null,
+    ]>;
     totalCount: number;
     grid: { rows: number; cols: number; capacity: number; labelFont: number; amountFont: number; cellPadX: number };
   };
@@ -588,12 +673,36 @@ function buildFallbackDemoTransactions(now = new Date()): Transaction[] {
   ];
 }
 
+const EXTRA_PREVIEW_CATEGORIES: Array<{
+  rawKey: string;
+  label: string;
+  net: number;
+  absAmount: number;
+  count: number;
+  kind: 'expense' | 'income' | 'neutral';
+}> = [
+  { rawKey: '工资', label: '工资', net: 15800, absAmount: 15800, count: 2, kind: 'income' },
+  { rawKey: '住房', label: '住房', net: -3200, absAmount: 3200, count: 1, kind: 'expense' },
+  { rawKey: '餐饮', label: '餐饮', net: -1286.5, absAmount: 1286.5, count: 28, kind: 'expense' },
+  { rawKey: '购物', label: '购物', net: -520, absAmount: 520, count: 6, kind: 'expense' },
+  { rawKey: '杂项/麻将', label: '麻将', net: -287.95, absAmount: 287.95, count: 24, kind: 'expense' },
+  { rawKey: '交通', label: '交通', net: -195, absAmount: 195, count: 11, kind: 'expense' },
+  { rawKey: '娱乐', label: '娱乐', net: -168, absAmount: 168, count: 4, kind: 'expense' },
+  { rawKey: '咖啡', label: '咖啡', net: -126, absAmount: 126, count: 7, kind: 'expense' },
+  { rawKey: '水电', label: '水电', net: -98.5, absAmount: 98.5, count: 2, kind: 'expense' },
+  { rawKey: '通讯', label: '通讯', net: -59, absAmount: 59, count: 1, kind: 'expense' },
+];
+
+export type MediumPreviewRowsMode = 'auto' | 2 | 3 | 4 | 5;
+
 export interface SimulateLedgerWidgetInput {
   transactions: Transaction[];
   tagConfig: TagConfig;
   theme: WidgetTheme;
+  fontSizes?: Partial<WidgetFontSizes> | null;
   smallCategory?: string;
   devicePresetId?: ScriptableDevicePreset['id'];
+  mediumPreviewRows?: MediumPreviewRowsMode;
   now?: Date;
 }
 
@@ -602,6 +711,7 @@ export interface SimulateLedgerWidgetResult {
   preset: ScriptableDevicePreset;
   month: string;
   isFallbackDemo: boolean;
+  isMediumLayoutOverridden: boolean;
   outerRadius: number;
   small: {
     widget: SimListWidget;
@@ -613,6 +723,7 @@ export interface SimulateLedgerWidgetResult {
     width: number;
     height: number;
     rows: number;
+    naturalRows: number;
     items: Array<{ rawKey: string; label: string }>;
   };
 }
@@ -621,8 +732,10 @@ export function simulateLedgerWidgets({
   transactions,
   tagConfig,
   theme,
+  fontSizes = null,
   smallCategory = '',
   devicePresetId = 'iphone-pro-max',
+  mediumPreviewRows = 'auto',
   now = new Date(),
 }: SimulateLedgerWidgetInput): SimulateLedgerWidgetResult {
   const preset =
@@ -630,6 +743,8 @@ export function simulateLedgerWidgets({
     SCRIPTABLE_DEVICE_PRESETS[0];
 
   const mod = loadWidgetModuleForPreset(preset);
+  const normalizedFonts = normalizeWidgetFontSizes(fontSizes);
+  const widgetConfig = { theme, fontSizes: normalizedFonts };
   const nonEmpty = Array.isArray(transactions) && transactions.length > 0;
   const sourceTx = nonEmpty ? transactions : buildFallbackDemoTransactions(now);
 
@@ -638,14 +753,52 @@ export function simulateLedgerWidgets({
     month: 'CURRENT',
     theme,
     tagConfig,
+    widgetConfig,
   };
 
-  const breakdown = mod.buildMonthlyCategoryBreakdown(sourceTx, baseCfg, now, tagConfig);
+  const breakdown = mod.buildMonthlyCategoryBreakdown(
+    sourceTx,
+    baseCfg,
+    now,
+    tagConfig,
+    widgetConfig
+  );
   const isFallbackDemo = !nonEmpty || breakdown.items.length === 0;
   const effectiveTx = isFallbackDemo ? buildFallbackDemoTransactions(now) : sourceTx;
   const effectiveBreakdown = isFallbackDemo
-    ? mod.buildMonthlyCategoryBreakdown(effectiveTx, baseCfg, now, tagConfig)
+    ? mod.buildMonthlyCategoryBreakdown(effectiveTx, baseCfg, now, tagConfig, widgetConfig)
     : breakdown;
+
+  const naturalRows = effectiveBreakdown.grid.rows;
+  let previewBreakdown = effectiveBreakdown;
+  let isMediumLayoutOverridden = false;
+
+  if (mediumPreviewRows !== 'auto') {
+    isMediumLayoutOverridden = true;
+    const targetCap = mediumPreviewRows * 2;
+    const merged = [...effectiveBreakdown.items];
+    const usedLabels = new Set(merged.map((it) => it.label));
+    for (const extra of EXTRA_PREVIEW_CATEGORIES) {
+      if (merged.length >= targetCap) break;
+      if (usedLabels.has(extra.label)) continue;
+      merged.push(extra);
+      usedLabels.add(extra.label);
+    }
+    const sliced = merged.slice(0, targetCap);
+    const grid = mod.resolveMediumGridSpec(sliced.length, widgetConfig);
+    const rows: typeof effectiveBreakdown.rows = [];
+    for (let r = 0; r < grid.rows; r++) {
+      rows.push([sliced[r * 2] || null, sliced[r * 2 + 1] || null]);
+    }
+    previewBreakdown = {
+      ...effectiveBreakdown,
+      items: sliced,
+      visibleItems: sliced,
+      totalCount: sliced.length,
+      grid,
+      rows,
+    };
+  }
 
   const pickedCategory =
     smallCategory && effectiveBreakdown.items.some((it) => it.rawKey === smallCategory)
@@ -663,7 +816,7 @@ export function simulateLedgerWidgets({
     summary,
     breakdown: effectiveBreakdown,
     tagConfig,
-    widgetConfig: { theme },
+    widgetConfig,
     cfg: smallCfg,
     meta: { isMock: false, fromCache: false },
   });
@@ -671,9 +824,9 @@ export function simulateLedgerWidgets({
   const mediumWidget = mod.renderWidgetByFamily('medium', {
     transactions: effectiveTx,
     summary,
-    breakdown: effectiveBreakdown,
+    breakdown: previewBreakdown,
     tagConfig,
-    widgetConfig: { theme },
+    widgetConfig,
     cfg: baseCfg,
     meta: { isMock: false, fromCache: false },
   });
@@ -685,6 +838,7 @@ export function simulateLedgerWidgets({
     preset,
     month: effectiveBreakdown.month,
     isFallbackDemo,
+    isMediumLayoutOverridden,
     outerRadius,
     small: {
       widget: smallWidget,
@@ -695,7 +849,8 @@ export function simulateLedgerWidgets({
       widget: mediumWidget,
       width: preset.medium.width,
       height: preset.medium.height,
-      rows: effectiveBreakdown.grid.rows,
+      rows: previewBreakdown.grid.rows,
+      naturalRows,
       items: effectiveBreakdown.items.map((it) => ({ rawKey: it.rawKey, label: it.label })),
     },
   };

@@ -1429,6 +1429,84 @@ textarea.pt-input {
   user-select: none;
   box-sizing: border-box;
 }
+.pt-font-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pt-font-grid-wrap {
+  overflow-x: auto;
+}
+.pt-font-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.pt-font-table th {
+  text-align: left;
+  padding: 7px 10px;
+  background: #f3f3f3;
+  border-bottom: 1px solid #d4d4d4;
+  color: #333;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pt-font-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid #e8e8e8;
+  vertical-align: middle;
+}
+.pt-font-table tr:last-child td {
+  border-bottom: none;
+}
+.pt-font-table tr.active td {
+  background: #f8faff;
+}
+.pt-font-layout-name {
+  font-weight: 700;
+  color: #1f2937;
+}
+.pt-font-layout-hint {
+  font-size: 11px;
+  color: #6b7280;
+}
+.pt-font-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.pt-font-ctrl input[type="range"] {
+  width: 110px;
+  accent-color: #333399;
+  cursor: pointer;
+}
+.pt-font-num {
+  width: 58px;
+  text-align: right;
+  padding: 2px 5px;
+  font-variant-numeric: tabular-nums;
+}
+.pt-font-unit {
+  font-size: 11px;
+  color: #6b7280;
+  min-width: 78px;
+}
+.pt-font-badge {
+  display: inline-block;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: #eef0f4;
+  color: #4b5563;
+}
+.pt-font-badge.on {
+  background: #e8ecff;
+  color: #333399;
+  font-weight: 600;
+}
 @media (max-width: 560px) {
   .pt-admin-desk {
     padding: 4px;

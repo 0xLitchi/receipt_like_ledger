@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.4.3 */
+/* LEDGER_WIDGET_MODULE v1.4.4 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 桌面小组件（Small 2×2 & Medium 4×2）
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME;theme=paper
  */
 
-const WIDGET_VERSION = '1.4.3';
+const WIDGET_VERSION = '1.4.4';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -148,23 +148,86 @@ function normalizeThemePref(raw) {
   return THEME_ALIASES[key] || 'AUTO';
 }
 
+const DEFAULT_WIDGET_FONT_SIZES = {
+  small: { labelFont: 14.5, amountFont: 30 },
+  medium2x2: { labelFont: 13, amountFont: 10.5 },
+  medium2x3: { labelFont: 12, amountFont: 10 },
+  medium2x4: { labelFont: 11, amountFont: 9.5 },
+  medium2x5: { labelFont: 10, amountFont: 9 },
+};
+
+const WIDGET_FONT_SIZE_BOUNDS = {
+  small: { label: [8, 24], amount: [14, 42] },
+  medium2x2: { label: [7, 20], amount: [7, 20] },
+  medium2x3: { label: [7, 20], amount: [7, 20] },
+  medium2x4: { label: [7, 20], amount: [7, 20] },
+  medium2x5: { label: [7, 20], amount: [7, 20] },
+};
+
+function cloneDefaultWidgetFontSizes() {
+  return {
+    small: { ...DEFAULT_WIDGET_FONT_SIZES.small },
+    medium2x2: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x2 },
+    medium2x3: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x3 },
+    medium2x4: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x4 },
+    medium2x5: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x5 },
+  };
+}
+
+function clampFontSize(raw, fallback, bounds) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  const clamped = Math.min(bounds[1], Math.max(bounds[0], n));
+  return Math.round(clamped * 2) / 2;
+}
+
+function normalizeWidgetFontSizes(raw) {
+  const out = cloneDefaultWidgetFontSizes();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return out;
+  }
+  for (const key of ['small', 'medium2x2', 'medium2x3', 'medium2x4', 'medium2x5']) {
+    const item = raw[key];
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      out[key] = {
+        labelFont: clampFontSize(
+          item.labelFont,
+          DEFAULT_WIDGET_FONT_SIZES[key].labelFont,
+          WIDGET_FONT_SIZE_BOUNDS[key].label
+        ),
+        amountFont: clampFontSize(
+          item.amountFont,
+          DEFAULT_WIDGET_FONT_SIZES[key].amountFont,
+          WIDGET_FONT_SIZE_BOUNDS[key].amount
+        ),
+      };
+    }
+  }
+  return out;
+}
+
 function normalizeWidgetConfig(raw) {
   let parsed = raw;
   if (typeof parsed === 'string') {
     const trimmed = parsed.trim();
-    if (!trimmed) return { theme: DEFAULT_THEME };
+    if (!trimmed) return { theme: DEFAULT_THEME, fontSizes: cloneDefaultWidgetFontSizes() };
     try {
       parsed = JSON.parse(trimmed);
     } catch {
-      return { theme: normalizeWidgetTheme(trimmed) };
+      return { theme: normalizeWidgetTheme(trimmed), fontSizes: cloneDefaultWidgetFontSizes() };
     }
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { theme: DEFAULT_THEME };
+    return { theme: DEFAULT_THEME, fontSizes: cloneDefaultWidgetFontSizes() };
   }
   return {
     theme: normalizeWidgetTheme(parsed.theme),
+    fontSizes: normalizeWidgetFontSizes(parsed.fontSizes),
   };
+}
+
+function resolveSmallFontSpec(widgetConfig) {
+  return normalizeWidgetConfig(widgetConfig).fontSizes.small;
 }
 
 /**
@@ -665,30 +728,39 @@ function buildCategoryMonthlySummary(rawTransactions, cfg, now = new Date(), raw
 }
 
 /**
- * Medium 组件网格布局计算：始终 2 列，行数在 2~5 之间随标签数量动态调整（2×2 ~ 2×5）
+ * Medium 组件网格布局计算：始终 2 列，行数在 2~5 之间随标签数量动态调整（2×2 ~ 2×5），
+ * 并支持按不同布局读取后台配置的标签字号与金额字号。
  */
-function resolveMediumGridSpec(itemCount) {
+function resolveMediumGridSpec(itemCount, widgetConfig = null) {
   const count = Math.max(0, Number(itemCount) || 0);
   const rows = Math.min(5, Math.max(2, Math.ceil(count / 2)));
   const cols = 2;
   const capacity = rows * cols;
-  if (rows === 2) {
-    return { rows, cols, capacity, labelFont: 13, amountFont: 10.5, cellPadX: 8 };
-  }
-  if (rows === 3) {
-    return { rows, cols, capacity, labelFont: 12, amountFont: 10, cellPadX: 7 };
-  }
-  if (rows === 4) {
-    return { rows, cols, capacity, labelFont: 11, amountFont: 9.5, cellPadX: 6 };
-  }
-  return { rows, cols, capacity, labelFont: 10, amountFont: 9, cellPadX: 6 };
+  const fontSizes = normalizeWidgetConfig(widgetConfig).fontSizes;
+  const layoutKey = `medium2x${rows}`;
+  const spec = fontSizes[layoutKey] || DEFAULT_WIDGET_FONT_SIZES[layoutKey];
+  const cellPadX = rows === 2 ? 8 : rows === 3 ? 7 : 6;
+  return {
+    rows,
+    cols,
+    capacity,
+    labelFont: spec.labelFont,
+    amountFont: spec.amountFont,
+    cellPadX,
+  };
 }
 
 /**
  * 计算当前日期月份下的分标签汇总（排除内部转账，遵循标签显示转换与汇总层级配置），
  * 按金额绝对值从大到小排序，用于 Medium 2×2 ~ 2×5 两列表格从左到右展示。
  */
-function buildMonthlyCategoryBreakdown(rawTransactions, cfg, now = new Date(), rawTagConfig = null) {
+function buildMonthlyCategoryBreakdown(
+  rawTransactions,
+  cfg,
+  now = new Date(),
+  rawTagConfig = null,
+  rawWidgetConfig = null
+) {
   const tagConfig = normalizeTagConfig(rawTagConfig ?? cfg?.tagConfig);
   const transactions = normalizeTransactions(rawTransactions);
   const availableMonths = buildAvailableMonths(transactions);
@@ -735,7 +807,7 @@ function buildMonthlyCategoryBreakdown(rawTransactions, cfg, now = new Date(), r
       return a.label.localeCompare(b.label, 'zh-CN');
     });
 
-  const grid = resolveMediumGridSpec(items.length);
+  const grid = resolveMediumGridSpec(items.length, rawWidgetConfig ?? cfg?.widgetConfig);
   const visibleItems = items.slice(0, grid.capacity);
   const rows = [];
   for (let r = 0; r < grid.rows; r++) {
@@ -1346,7 +1418,8 @@ function createPlatinumWidgetShell(titleText, webUrl, family = 'small') {
 /**
  * 小号组件（2×2，方案 C：复古 LCD 掌机风格）
  */
-function renderSmallLcdWidget({ summary, cfg, meta = {} }) {
+function renderSmallLcdWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
+  const smallFonts = resolveSmallFontSpec(widgetConfig);
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const { widget, body, metrics } = createLcdWidgetShell(
     `${summary.month}${titleSuffix}`,
@@ -1365,7 +1438,7 @@ function renderSmallLcdWidget({ summary, cfg, meta = {} }) {
   pill.setPadding(2, 7, 2, 7);
 
   const catText = pill.addText(summary.displayCategory);
-  catText.font = uiFont(14);
+  catText.font = uiFont(smallFonts.labelFont);
   catText.textColor = col(HEX.lcdPillFg);
   catText.lineLimit = 1;
   catText.minimumScaleFactor = 0.7;
@@ -1387,7 +1460,7 @@ function renderSmallLcdWidget({ summary, cfg, meta = {} }) {
   amountRow.centerAlignContent();
 
   const amountText = amountRow.addText(amountStr);
-  amountText.font = monoFont(pickHeroFontSize(amountStr));
+  amountText.font = monoFont(smallFonts.amountFont);
   amountText.textColor = col(HEX.lcdInk);
   amountText.lineLimit = 1;
   amountText.minimumScaleFactor = 0.5;
@@ -1441,7 +1514,8 @@ function renderSmallLcdWidget({ summary, cfg, meta = {} }) {
 /**
  * 小号组件（2×2，方案 2：轻灰便当卡片 Soft Bento）
  */
-function renderSmallBentoWidget({ summary, cfg, meta = {} }) {
+function renderSmallBentoWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
+  const smallFonts = resolveSmallFontSpec(widgetConfig);
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const { smallSide } = getWidgetCanvasMetrics('small');
   const widgetRadius = getWidgetOuterRadius(smallSide);
@@ -1487,7 +1561,7 @@ function renderSmallBentoWidget({ summary, cfg, meta = {} }) {
   mainCard.addSpacer(6);
 
   const catText = mainCard.addText(summary.displayCategory);
-  catText.font = uiFont(14.5, 'semibold');
+  catText.font = uiFont(smallFonts.labelFont, 'semibold');
   catText.textColor = col(HEX.bentoInk);
   catText.lineLimit = 1;
   catText.minimumScaleFactor = 0.72;
@@ -1500,7 +1574,7 @@ function renderSmallBentoWidget({ summary, cfg, meta = {} }) {
   amountRow.centerAlignContent();
 
   const amountText = amountRow.addText(amountStr);
-  amountText.font = monoFont(pickHeroFontSize(amountStr));
+  amountText.font = monoFont(smallFonts.amountFont);
   amountText.lineLimit = 1;
   amountText.minimumScaleFactor = 0.5;
   if (summary.kind === 'expense') amountText.textColor = col(HEX.expense);
@@ -1545,7 +1619,8 @@ function renderSmallBentoWidget({ summary, cfg, meta = {} }) {
 /**
  * 小号组件（2×2，方案 3：暖纸极简账本 Warm Paper）
  */
-function renderSmallPaperWidget({ summary, cfg, meta = {} }) {
+function renderSmallPaperWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
+  const smallFonts = resolveSmallFontSpec(widgetConfig);
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const { w } = getWidgetCanvasMetrics('small');
   const padX = 15;
@@ -1591,14 +1666,14 @@ function renderSmallPaperWidget({ summary, cfg, meta = {} }) {
   catRow.spacing = 6;
 
   const accent = catRow.addStack();
-  accent.size = new Size(3, 14);
+  accent.size = new Size(3, Math.max(10, Math.round(smallFonts.labelFont * 0.92)));
   accent.cornerRadius = 1.5;
   if (summary.kind === 'expense') accent.backgroundColor = col(HEX.expense);
   else if (summary.kind === 'income') accent.backgroundColor = col(HEX.income);
   else accent.backgroundColor = col(HEX.paperInkSub);
 
   const catText = catRow.addText(summary.displayCategory);
-  catText.font = uiFont(15, 'semibold');
+  catText.font = uiFont(smallFonts.labelFont, 'semibold');
   catText.textColor = col(HEX.paperInk);
   catText.lineLimit = 1;
   catText.minimumScaleFactor = 0.72;
@@ -1613,7 +1688,7 @@ function renderSmallPaperWidget({ summary, cfg, meta = {} }) {
   amountRow.centerAlignContent();
 
   const amountText = amountRow.addText(amountStr);
-  amountText.font = monoFont(pickHeroFontSize(amountStr));
+  amountText.font = monoFont(smallFonts.amountFont);
   amountText.lineLimit = 1;
   amountText.minimumScaleFactor = 0.5;
   if (summary.kind === 'expense') amountText.textColor = col(HEX.expense);
@@ -1666,15 +1741,16 @@ function renderSmallPaperWidget({ summary, cfg, meta = {} }) {
 function renderSmallWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
   const theme = resolveWidgetTheme(cfg, widgetConfig);
   if (theme === 'bento') {
-    return renderSmallBentoWidget({ summary, cfg, meta });
+    return renderSmallBentoWidget({ summary, cfg, widgetConfig, meta });
   }
   if (theme === 'paper') {
-    return renderSmallPaperWidget({ summary, cfg, meta });
+    return renderSmallPaperWidget({ summary, cfg, widgetConfig, meta });
   }
   if (theme === 'lcd') {
-    return renderSmallLcdWidget({ summary, cfg, meta });
+    return renderSmallLcdWidget({ summary, cfg, widgetConfig, meta });
   }
 
+  const smallFonts = resolveSmallFontSpec(widgetConfig);
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const { widget, body } = createPlatinumWidgetShell(
     `${summary.month}${titleSuffix}`,
@@ -1695,7 +1771,7 @@ function renderSmallWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
   pill.setPadding(2, 6, 2, 6);
 
   const catText = pill.addText(summary.displayCategory);
-  catText.font = uiFont(14);
+  catText.font = uiFont(smallFonts.labelFont);
   catText.textColor = col(HEX.black);
   catText.lineLimit = 1;
   catText.minimumScaleFactor = 0.7;
@@ -1717,7 +1793,7 @@ function renderSmallWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
   amountRow.centerAlignContent();
 
   const amountText = amountRow.addText(amountStr);
-  amountText.font = monoFont(pickHeroFontSize(amountStr));
+  amountText.font = monoFont(smallFonts.amountFont);
   amountText.lineLimit = 1;
   amountText.minimumScaleFactor = 0.5;
   if (summary.kind === 'expense') {
@@ -2044,9 +2120,20 @@ function renderMediumWidget({
   widgetConfig = null,
   meta = {},
 }) {
-  const data =
+  const baseData =
     breakdown ||
-    buildMonthlyCategoryBreakdown(transactions, cfg, new Date(), tagConfig ?? cfg.tagConfig);
+    buildMonthlyCategoryBreakdown(
+      transactions,
+      cfg,
+      new Date(),
+      tagConfig ?? cfg.tagConfig,
+      widgetConfig ?? cfg.widgetConfig
+    );
+  const effectiveGrid = resolveMediumGridSpec(
+    baseData.items.length,
+    widgetConfig ?? cfg.widgetConfig
+  );
+  const data = { ...baseData, grid: effectiveGrid };
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const titleText = `${data.month}${titleSuffix}`;
   const theme = resolveWidgetTheme(cfg, widgetConfig);
@@ -2309,7 +2396,13 @@ async function run(loaderConfig = {}) {
         const tagConfig = normalizeTagConfig(cfg.tagConfig);
         const widgetConfig = normalizeWidgetConfig(cfg.widgetConfig);
         const summary = buildCategoryMonthlySummary(mockData, cfg, new Date(), tagConfig);
-        const breakdown = buildMonthlyCategoryBreakdown(mockData, cfg, new Date(), tagConfig);
+        const breakdown = buildMonthlyCategoryBreakdown(
+          mockData,
+          cfg,
+          new Date(),
+          tagConfig,
+          widgetConfig
+        );
         widget = renderWidgetByFamily(family, {
           transactions: mockData,
           summary,
@@ -2338,7 +2431,13 @@ async function run(loaderConfig = {}) {
       } else {
         const tagConfig = normalizeTagConfig(resp.tagConfig);
         const summary = buildCategoryMonthlySummary(resp.data, cfg, new Date(), tagConfig);
-        const breakdown = buildMonthlyCategoryBreakdown(resp.data, cfg, new Date(), tagConfig);
+        const breakdown = buildMonthlyCategoryBreakdown(
+          resp.data,
+          cfg,
+          new Date(),
+          tagConfig,
+          widgetConfig
+        );
         widget = renderWidgetByFamily(family, {
           transactions: resp.data,
           summary,
@@ -2377,14 +2476,17 @@ async function run(loaderConfig = {}) {
 const exported = {
   WIDGET_VERSION,
   DEFAULT_CONFIG,
+  DEFAULT_WIDGET_FONT_SIZES,
   WIDGET_RENDERERS,
   run,
   normalizeConfigUrls,
   normalizeWidgetFamily,
   normalizeWidgetTheme,
   normalizeThemePref,
+  normalizeWidgetFontSizes,
   normalizeWidgetConfig,
   resolveWidgetTheme,
+  resolveSmallFontSpec,
   normalizeTagConfig,
   resolveSummaryLevel,
   resolveWidgetFamily,

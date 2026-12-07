@@ -137,4 +137,48 @@ describe('scriptable-simulator', () => {
       expect(res.outerRadius).toBeGreaterThanOrEqual(24);
     }
   });
+
+  it('applies per-layout custom font sizes accurately in Small and Medium 2x2~2x5 simulator outputs', () => {
+    const customFonts = {
+      small: { labelFont: 16.5, amountFont: 26 },
+      medium2x2: { labelFont: 15, amountFont: 12 },
+      medium2x3: { labelFont: 13.5, amountFont: 11 },
+      medium2x4: { labelFont: 12, amountFont: 10 },
+      medium2x5: { labelFont: 10.5, amountFont: 8.5 },
+    };
+
+    const res2x2 = simulateLedgerWidgets({
+      transactions: SAMPLE_TXS,
+      tagConfig: TAG_CFG,
+      theme: 'paper',
+      fontSizes: customFonts,
+      mediumPreviewRows: 2,
+      now: new Date(2026, 11, 7),
+    });
+
+    const smallTexts = collectTexts(res2x2.small.widget.children);
+    expect(smallTexts.find((t) => t.text === '账单')?.font?.size).toBe(16.5);
+    expect(smallTexts.find((t) => t.text === '-¥3,870.72')?.font?.size).toBe(26);
+
+    const med2x2Texts = collectTexts(res2x2.medium.widget.children);
+    expect(res2x2.medium.rows).toBe(2);
+    expect(med2x2Texts.find((t) => t.text === '账单')?.font?.size).toBe(15);
+    expect(med2x2Texts.find((t) => t.text === '-¥3,870.72')?.font?.size).toBe(12);
+
+    const res2x5 = simulateLedgerWidgets({
+      transactions: SAMPLE_TXS,
+      tagConfig: TAG_CFG,
+      theme: 'bento',
+      fontSizes: customFonts,
+      mediumPreviewRows: 5,
+      now: new Date(2026, 11, 7),
+    });
+
+    const med2x5Texts = collectTexts(res2x5.medium.widget.children);
+    expect(res2x5.isMediumLayoutOverridden).toBe(true);
+    expect(res2x5.medium.rows).toBe(5);
+    expect(res2x5.medium.naturalRows).toBe(2);
+    expect(med2x5Texts.find((t) => t.text === '账单')?.font?.size).toBe(10.5);
+    expect(med2x5Texts.find((t) => t.text === '-¥3,870.72')?.font?.size).toBe(8.5);
+  });
 });

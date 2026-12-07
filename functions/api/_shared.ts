@@ -82,12 +82,85 @@ export type WidgetTheme = 'bento' | 'paper' | 'lcd' | 'platinum';
 
 export const ALLOWED_WIDGET_THEMES: readonly WidgetTheme[] = ['bento', 'paper', 'lcd', 'platinum'];
 
+export type WidgetLayoutKey = 'small' | 'medium2x2' | 'medium2x3' | 'medium2x4' | 'medium2x5';
+
+export interface WidgetLayoutFontSpec {
+  labelFont: number;
+  amountFont: number;
+}
+
+export type WidgetFontSizes = Record<WidgetLayoutKey, WidgetLayoutFontSpec>;
+
+export const DEFAULT_WIDGET_FONT_SIZES: WidgetFontSizes = {
+  small: { labelFont: 14.5, amountFont: 30 },
+  medium2x2: { labelFont: 13, amountFont: 10.5 },
+  medium2x3: { labelFont: 12, amountFont: 10 },
+  medium2x4: { labelFont: 11, amountFont: 9.5 },
+  medium2x5: { labelFont: 10, amountFont: 9 },
+};
+
+const FONT_SIZE_BOUNDS: Record<
+  WidgetLayoutKey,
+  { label: [number, number]; amount: [number, number] }
+> = {
+  small: { label: [8, 24], amount: [14, 42] },
+  medium2x2: { label: [7, 20], amount: [7, 20] },
+  medium2x3: { label: [7, 20], amount: [7, 20] },
+  medium2x4: { label: [7, 20], amount: [7, 20] },
+  medium2x5: { label: [7, 20], amount: [7, 20] },
+};
+
 export interface WidgetConfig {
   theme: WidgetTheme;
+  fontSizes: WidgetFontSizes;
 }
+
+const cloneDefaultWidgetFontSizes = (): WidgetFontSizes => ({
+  small: { ...DEFAULT_WIDGET_FONT_SIZES.small },
+  medium2x2: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x2 },
+  medium2x3: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x3 },
+  medium2x4: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x4 },
+  medium2x5: { ...DEFAULT_WIDGET_FONT_SIZES.medium2x5 },
+});
 
 export const DEFAULT_WIDGET_CONFIG: WidgetConfig = {
   theme: 'bento',
+  fontSizes: cloneDefaultWidgetFontSizes(),
+};
+
+const clampFontSize = (raw: unknown, fallback: number, [min, max]: [number, number]): number => {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  const clamped = Math.min(max, Math.max(min, n));
+  return Math.round(clamped * 2) / 2;
+};
+
+export const normalizeWidgetFontSizes = (raw: unknown): WidgetFontSizes => {
+  const defaults = cloneDefaultWidgetFontSizes();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return defaults;
+  }
+  const src = raw as Record<string, unknown>;
+  const keys: WidgetLayoutKey[] = ['small', 'medium2x2', 'medium2x3', 'medium2x4', 'medium2x5'];
+  for (const key of keys) {
+    const item = src[key];
+    if (item && typeof item === 'object' && !Array.isArray(item)) {
+      const rec = item as Record<string, unknown>;
+      defaults[key] = {
+        labelFont: clampFontSize(
+          rec.labelFont,
+          DEFAULT_WIDGET_FONT_SIZES[key].labelFont,
+          FONT_SIZE_BOUNDS[key].label
+        ),
+        amountFont: clampFontSize(
+          rec.amountFont,
+          DEFAULT_WIDGET_FONT_SIZES[key].amountFont,
+          FONT_SIZE_BOUNDS[key].amount
+        ),
+      };
+    }
+  }
+  return defaults;
 };
 
 const WIDGET_THEME_ALIASES: Record<string, WidgetTheme> = {
@@ -114,19 +187,25 @@ export const normalizeWidgetConfig = (raw: unknown): WidgetConfig => {
   let parsed: unknown = raw;
   if (typeof parsed === 'string') {
     const trimmed = parsed.trim();
-    if (!trimmed) return { ...DEFAULT_WIDGET_CONFIG };
+    if (!trimmed) {
+      return { theme: DEFAULT_WIDGET_CONFIG.theme, fontSizes: cloneDefaultWidgetFontSizes() };
+    }
     try {
       parsed = JSON.parse(trimmed);
     } catch {
-      return { theme: normalizeWidgetThemeValue(trimmed) };
+      return {
+        theme: normalizeWidgetThemeValue(trimmed),
+        fontSizes: cloneDefaultWidgetFontSizes(),
+      };
     }
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ...DEFAULT_WIDGET_CONFIG };
+    return { theme: DEFAULT_WIDGET_CONFIG.theme, fontSizes: cloneDefaultWidgetFontSizes() };
   }
   const obj = parsed as Record<string, unknown>;
   return {
     theme: normalizeWidgetThemeValue(obj.theme),
+    fontSizes: normalizeWidgetFontSizes(obj.fontSizes),
   };
 };
 

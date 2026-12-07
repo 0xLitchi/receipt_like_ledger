@@ -92,11 +92,35 @@ describe('normalizeTagConfig', () => {
 });
 
 describe('normalizeWidgetConfig', () => {
-  it('defaults to bento and normalizes all 4 supported themes', () => {
+  it('defaults to bento and normalizes all 4 supported themes with fontSizes', () => {
     expect(normalizeWidgetConfig(undefined)).toEqual(DEFAULT_WIDGET_CONFIG);
-    expect(normalizeWidgetConfig({ theme: 'paper' })).toEqual({ theme: 'paper' });
-    expect(normalizeWidgetConfig(JSON.stringify({ theme: 'lcd' }))).toEqual({ theme: 'lcd' });
-    expect(normalizeWidgetConfig({ theme: 'platinum' })).toEqual({ theme: 'platinum' });
-    expect(normalizeWidgetConfig({ theme: 'invalid' })).toEqual({ theme: 'bento' });
+    expect(normalizeWidgetConfig({ theme: 'paper' })).toEqual({
+      theme: 'paper',
+      fontSizes: DEFAULT_WIDGET_CONFIG.fontSizes,
+    });
+    expect(normalizeWidgetConfig(JSON.stringify({ theme: 'lcd' }))).toEqual({
+      theme: 'lcd',
+      fontSizes: DEFAULT_WIDGET_CONFIG.fontSizes,
+    });
+    expect(normalizeWidgetConfig({ theme: 'platinum' })).toEqual({
+      theme: 'platinum',
+      fontSizes: DEFAULT_WIDGET_CONFIG.fontSizes,
+    });
+    expect(normalizeWidgetConfig({ theme: 'invalid' })).toEqual(DEFAULT_WIDGET_CONFIG);
+  });
+
+  it('normalizes, rounds to 0.5pt, and clamps per-layout fontSizes', () => {
+    const res = normalizeWidgetConfig({
+      theme: 'paper',
+      fontSizes: {
+        small: { labelFont: 16.3, amountFont: 999 },
+        medium2x2: { labelFont: 14.2, amountFont: 2 },
+        medium2x5: { labelFont: 9.6, amountFont: 8.5 },
+      },
+    });
+    expect(res.fontSizes.small).toEqual({ labelFont: 16.5, amountFont: 42 });
+    expect(res.fontSizes.medium2x2).toEqual({ labelFont: 14, amountFont: 7 });
+    expect(res.fontSizes.medium2x3).toEqual(DEFAULT_WIDGET_CONFIG.fontSizes.medium2x3);
+    expect(res.fontSizes.medium2x5).toEqual({ labelFont: 9.5, amountFont: 8.5 });
   });
 });

@@ -524,7 +524,7 @@ describe('scriptable-widget/ledger_widget.js', () => {
       const heroNode = texts.find((t) => t.text === '-¥287.95');
       const diffNode = texts.find((t) => t.text === '+¥29.95');
 
-      expect(catNode?.font?.size).toBe(14);
+      expect(catNode?.font?.size).toBe(14.5);
       expect(heroNode?.font?.size).toBe(30);
       expect(diffNode?.font?.size).toBe(12);
 
@@ -564,7 +564,7 @@ describe('scriptable-widget/ledger_widget.js', () => {
 
       expect(lcdTexts.some((t) => /LEDGER|LCD/i.test(t.text || ''))).toBe(false);
       expect(lcdTexts.find((t) => t.text === '2026-11')?.textAlign).toBe('center');
-      expect(lcdTexts.find((t) => t.text === '杂项/麻将')?.font?.size).toBe(14);
+      expect(lcdTexts.find((t) => t.text === '杂项/麻将')?.font?.size).toBe(14.5);
       expect(lcdTexts.find((t) => t.text === '-¥287.95')?.font?.size).toBe(30);
       expect(lcdTexts.find((t) => t.text === '24笔')).toBeDefined();
       expect(lcdTexts.find((t) => t.text === '较10月')).toBeDefined();

@@ -246,7 +246,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
           env.DB,
           'web',
           'update',
-          `更新 iOS Widget 主题配置: theme=${normalized.theme}`,
+          `更新 iOS Widget 配置: theme=${normalized.theme}, small=${normalized.fontSizes.small.labelFont}/${normalized.fontSizes.small.amountFont}, m2x2=${normalized.fontSizes.medium2x2.labelFont}/${normalized.fontSizes.medium2x2.amountFont}`,
           env
         );
       }
