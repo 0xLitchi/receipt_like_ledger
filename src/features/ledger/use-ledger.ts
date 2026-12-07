@@ -3,7 +3,50 @@
  * 所有主题视图只消费这里的输出，不再各自计算。
  */
 import { useMemo } from 'react';
-import type { DateGroup, DisplayTransaction, LedgerFilters, SummaryStats, Transaction } from '../../types';
+import type {
+  DateGroup,
+  DisplayTransaction,
+  LedgerFilters,
+  SummaryStats,
+  TagConfig,
+  TagSummaryLevel,
+  Transaction,
+} from '../../types';
+
+export const DEFAULT_TAG_CONFIG: TagConfig = {
+  aliases: {},
+  summaryLevels: { 杂项: 2 },
+};
+
+/** 规范化标签配置，确保缺失时保持历史默认（杂项按二级汇总，其余按一级） */
+export const normalizeTagConfig = (tagConfig?: Partial<TagConfig> | null): TagConfig => {
+  const aliases: Record<string, string> = {};
+  if (tagConfig?.aliases) {
+    for (const [rawKey, rawVal] of Object.entries(tagConfig.aliases)) {
+      const k = String(rawKey ?? '').trim();
+      const v = String(rawVal ?? '').trim();
+      if (k && v && v !== k) aliases[k] = v;
+    }
+  }
+  const summaryLevels: Record<string, TagSummaryLevel> = tagConfig?.summaryLevels
+    ? Object.fromEntries(
+        Object.entries(tagConfig.summaryLevels)
+          .map(([k, v]) => [String(k ?? '').trim(), Number(v) === 2 ? 2 : 1] as const)
+          .filter(([k]) => Boolean(k))
+      )
+    : { ...DEFAULT_TAG_CONFIG.summaryLevels };
+  return { aliases, summaryLevels };
+};
+
+/** 查询某一级分类的汇总层级（默认：杂项为 2，其余为 1） */
+export const resolveSummaryLevel = (mainCategory: string, tagConfig?: TagConfig): TagSummaryLevel => {
+  const main = (mainCategory || '').trim() || '其它';
+  const levels = tagConfig?.summaryLevels;
+  if (levels && Object.prototype.hasOwnProperty.call(levels, main)) {
+    return levels[main] === 2 ? 2 : 1;
+  }
+  return main === '杂项' ? 2 : 1;
+};
 
 /** 规范化账本名称，空值回退为 Default */
 export const normalizeLedgerName = (ledger?: string | null): string => {
@@ -48,24 +91,61 @@ export function buildAvailableLedgers(transactions: Transaction[]): string[] {
   return ['Default', ...Array.from(others).sort((a, b) => a.localeCompare(b, 'zh-CN'))];
 }
 
-/** 主分类 + 子分类的展示名，例如 "杂项/麻将" */
+/** 主分类 + 子分类的原始展示名，例如 "杂项/麻将" */
 export const categoryLabel = (t: Pick<Transaction, 'category' | 'subcategory'>): string => {
   if (!t.category) return '';
   return t.subcategory ? `${t.category}/${t.subcategory}` : t.category;
 };
 
+/** 按标签转换规则重写后的展示名（用于明细行与详情显示；未配置时回退原标签） */
+export const displayCategoryLabel = (
+  t: Pick<Transaction, 'category' | 'subcategory' | 'tx_type' | 'to_ledger'>,
+  tagConfig?: TagConfig
+): string => {
+  const full = categoryLabel(t);
+  if (!full || isTransferTransaction(t)) return full;
+  const aliases = tagConfig?.aliases;
+  if (!aliases) return full;
+
+  const exact = aliases[full]?.trim();
+  if (exact) return exact;
+
+  const main = (t.category || '').trim();
+  const sub = (t.subcategory || '').trim();
+  if (main && sub) {
+    const mainAlias = aliases[main]?.trim();
+    if (mainAlias) return `${mainAlias}/${sub}`;
+  }
+  return full;
+};
+
 /**
- * 汇总键：“杂项”按二级分类汇总（如 "杂项/麻将"），其余按一级分类汇总。
- * 用于分类统计面板及「点击分类 → 过滤明细」的匹配。
+ * 原始汇总键（不含显示转换）：按一级分类的汇总层级配置决定取一级或“一级/二级”。
+ * 未显式配置时，沿用历史默认：“杂项”按二级分类汇总，其余按一级分类汇总。
  */
-export const summaryKey = (
-  t: Pick<Transaction, 'category' | 'subcategory' | 'tx_type' | 'to_ledger'>
+export const rawSummaryKey = (
+  t: Pick<Transaction, 'category' | 'subcategory' | 'tx_type' | 'to_ledger'>,
+  tagConfig?: TagConfig
 ): string => {
   if (isTransferTransaction(t)) return (t.category || '').trim() || '转账';
   const main = (t.category || '').trim() || '其它';
   const sub = (t.subcategory || '').trim();
-  if (main === '杂项' && sub) return `杂项/${sub}`;
+  if (resolveSummaryLevel(main, tagConfig) === 2 && sub) return `${main}/${sub}`;
   return main;
+};
+
+/**
+ * 汇总键（含显示转换）：先按汇总层级计算原始汇总键，再应用标签显示转换规则。
+ * 用于分类统计面板及「点击分类 → 过滤明细」的匹配。
+ */
+export const summaryKey = (
+  t: Pick<Transaction, 'category' | 'subcategory' | 'tx_type' | 'to_ledger'>,
+  tagConfig?: TagConfig
+): string => {
+  const raw = rawSummaryKey(t, tagConfig);
+  if (isTransferTransaction(t)) return raw;
+  const alias = tagConfig?.aliases?.[raw]?.trim();
+  return alias || raw;
 };
 
 /**
@@ -170,14 +250,14 @@ export function buildAvailableYearMonths(transactions: Transaction[]): {
 }
 
 /** 去重后的成员 / 分类候选值，用于筛选下拉（转账不带人物 tag，不计入分类统计） */
-export function buildFilterOptions(transactions: Transaction[]) {
+export function buildFilterOptions(transactions: Transaction[], tagConfig?: TagConfig) {
   const members = new Set<string>();
   const categories = new Set<string>();
 
   transactions.forEach((t) => {
     if (isTransferTransaction(t)) return;
     if (t.member) members.add(t.member);
-    categories.add(summaryKey(t));
+    categories.add(summaryKey(t, tagConfig));
   });
 
   return {
@@ -188,7 +268,8 @@ export function buildFilterOptions(transactions: Transaction[]) {
 
 export function filterTransactions(
   transactions: DisplayTransaction[],
-  filters: LedgerFilters
+  filters: LedgerFilters,
+  tagConfig?: TagConfig
 ): DisplayTransaction[] {
   const keyword = filters.search.trim().toLowerCase();
 
@@ -204,7 +285,7 @@ export function filterTransactions(
 
     if (filters.month !== 'ALL' && !t.date?.startsWith(filters.month)) return false;
     if (filters.member !== 'ALL' && t.member !== filters.member) return false;
-    if (filters.category !== 'ALL' && summaryKey(t) !== filters.category) return false;
+    if (filters.category !== 'ALL' && summaryKey(t, tagConfig) !== filters.category) return false;
 
     const transfer = isExpandedTransfer || isTransferTransaction(t);
     if (filters.type === 'TRANSFER' && !transfer) return false;
@@ -224,7 +305,7 @@ export function filterTransactions(
     }
 
     if (keyword) {
-      const haystack = `${t.title} ${t.member} ${categoryLabel(t)} ${t.ledger} ${t.to_ledger || ''} ${t.counterpartyLedger || ''}`.toLowerCase();
+      const haystack = `${t.title} ${t.member} ${categoryLabel(t)} ${displayCategoryLabel(t, tagConfig)} ${summaryKey(t, tagConfig)} ${t.ledger} ${t.to_ledger || ''} ${t.counterpartyLedger || ''}`.toLowerCase();
       if (!haystack.includes(keyword)) return false;
     }
     return true;
@@ -327,11 +408,18 @@ export function groupByDate(transactions: DisplayTransaction[]): DateGroup[] {
     }));
 }
 
-export function useLedger(transactions: Transaction[], filters: LedgerFilters) {
+export function useLedger(
+  transactions: Transaction[],
+  filters: LedgerFilters,
+  tagConfig?: TagConfig
+) {
   const months = useMemo(() => buildMonthList(transactions), [transactions]);
-  const options = useMemo(() => buildFilterOptions(transactions), [transactions]);
+  const options = useMemo(() => buildFilterOptions(transactions, tagConfig), [transactions, tagConfig]);
   const expanded = useMemo(() => expandTransactionsForDisplay(transactions), [transactions]);
-  const filtered = useMemo(() => filterTransactions(expanded, filters), [expanded, filters]);
+  const filtered = useMemo(
+    () => filterTransactions(expanded, filters, tagConfig),
+    [expanded, filters, tagConfig]
+  );
   const stats = useMemo(() => computeStats(filtered, filters.ledger), [filtered, filters.ledger]);
   const dateGroups = useMemo(() => groupByDate(filtered), [filtered]);
 

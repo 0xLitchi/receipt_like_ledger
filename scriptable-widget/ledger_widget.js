@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.2.0 */
+/* LEDGER_WIDGET_MODULE v1.3.0 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 小号 (2×2) 桌面小组件
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME
  */
 
-const WIDGET_VERSION = '1.2.0';
+const WIDGET_VERSION = '1.3.0';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -311,6 +311,60 @@ function matchesLedgerFilter(t, ledgerFilter) {
   return false;
 }
 
+const DEFAULT_TAG_CONFIG = {
+  aliases: {},
+  summaryLevels: { 杂项: 2 },
+};
+
+function normalizeTagConfig(raw) {
+  let parsed = raw;
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (!trimmed) return { aliases: {}, summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels } };
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return { aliases: {}, summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels } };
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { aliases: {}, summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels } };
+  }
+  const aliases = {};
+  if (parsed.aliases && typeof parsed.aliases === 'object' && !Array.isArray(parsed.aliases)) {
+    for (const [kRaw, vRaw] of Object.entries(parsed.aliases)) {
+      const k = String(kRaw ?? '').trim();
+      const v = String(vRaw ?? '').trim();
+      if (k && v && v !== k) aliases[k] = v;
+    }
+  }
+  let summaryLevels;
+  if (
+    parsed.summaryLevels &&
+    typeof parsed.summaryLevels === 'object' &&
+    !Array.isArray(parsed.summaryLevels)
+  ) {
+    summaryLevels = {};
+    for (const [kRaw, lvRaw] of Object.entries(parsed.summaryLevels)) {
+      const k = String(kRaw ?? '').trim();
+      const lv = Number(lvRaw);
+      if (k && (lv === 1 || lv === 2)) summaryLevels[k] = lv;
+    }
+  } else {
+    summaryLevels = { ...DEFAULT_TAG_CONFIG.summaryLevels };
+  }
+  return { aliases, summaryLevels };
+}
+
+function resolveSummaryLevel(mainCategory, tagConfig) {
+  const main = String(mainCategory || '').trim() || '其它';
+  const levels = tagConfig?.summaryLevels;
+  if (levels && Object.prototype.hasOwnProperty.call(levels, main)) {
+    return levels[main] === 2 ? 2 : 1;
+  }
+  return main === '杂项' ? 2 : 1;
+}
+
 function categoryLabel(t) {
   const main = String(t?.category || '').trim();
   if (!main) return '';
@@ -318,12 +372,19 @@ function categoryLabel(t) {
   return sub ? `${main}/${sub}` : main;
 }
 
-function summaryKey(t) {
+function rawSummaryKey(t, tagConfig) {
   if (isTransferTransaction(t)) return String(t.category || '').trim() || '转账';
   const main = String(t.category || '').trim() || '其它';
   const sub = String(t.subcategory || '').trim();
-  if (main === '杂项' && sub) return `杂项/${sub}`;
+  if (resolveSummaryLevel(main, tagConfig) === 2 && sub) return `${main}/${sub}`;
   return main;
+}
+
+function summaryKey(t, tagConfig) {
+  const raw = rawSummaryKey(t, tagConfig);
+  if (isTransferTransaction(t)) return raw;
+  const alias = String(tagConfig?.aliases?.[raw] || '').trim();
+  return alias || raw;
 }
 
 function normalizeTransactions(rawList) {
@@ -355,13 +416,14 @@ function parseCategoryTargets(rawCategory) {
   return list;
 }
 
-function matchesCategoryTargets(t, targets) {
+function matchesCategoryTargets(t, targets, tagConfig) {
   const isTransfer = isTransferTransaction(t);
   if (targets.length === 0) {
     return !isTransfer;
   }
 
-  const key = summaryKey(t);
+  const key = summaryKey(t, tagConfig);
+  const rawKey = rawSummaryKey(t, tagConfig);
   const full = categoryLabel(t);
   const main = String(t.category || '').trim() || '其它';
 
@@ -369,7 +431,9 @@ function matchesCategoryTargets(t, targets) {
     return targets.some((target) => target === '转账' || target === key || target === full);
   }
 
-  return targets.some((target) => target === key || target === full || target === main);
+  return targets.some(
+    (target) => target === key || target === rawKey || target === full || target === main
+  );
 }
 
 function currentYearMonth(now = new Date()) {
@@ -413,7 +477,7 @@ function resolveEffectiveMonth(monthPref, availableMonths, now = new Date()) {
   return currentYearMonth(now);
 }
 
-function aggregateMonthCategory(transactions, { ym, targets, ledger, member, type }) {
+function aggregateMonthCategory(transactions, { ym, targets, ledger, member, type, tagConfig }) {
   let net = 0;
   let expense = 0;
   let income = 0;
@@ -423,7 +487,7 @@ function aggregateMonthCategory(transactions, { ym, targets, ledger, member, typ
     if (!matchesLedgerFilter(t, ledger)) continue;
     if (!String(t.date || '').startsWith(ym)) continue;
     if (member && member !== 'ALL' && t.member !== member) continue;
-    if (!matchesCategoryTargets(t, targets)) continue;
+    if (!matchesCategoryTargets(t, targets, tagConfig)) continue;
 
     if (type === 'EXPENSE' && t.amount >= 0) continue;
     if (type === 'INCOME' && t.amount <= 0) continue;
@@ -445,7 +509,8 @@ function aggregateMonthCategory(transactions, { ym, targets, ledger, member, typ
 /**
  * 计算当前月份与上个月同类目的汇总金额与差值（本月 - 上月）
  */
-function buildCategoryMonthlySummary(rawTransactions, cfg, now = new Date()) {
+function buildCategoryMonthlySummary(rawTransactions, cfg, now = new Date(), rawTagConfig = null) {
+  const tagConfig = normalizeTagConfig(rawTagConfig ?? cfg?.tagConfig);
   const transactions = normalizeTransactions(rawTransactions);
   const availableMonths = buildAvailableMonths(transactions);
   const month = resolveEffectiveMonth(cfg.month, availableMonths, now);
@@ -457,8 +522,22 @@ function buildCategoryMonthlySummary(rawTransactions, cfg, now = new Date()) {
   const ledger = cfg.ledger || 'ALL';
   const member = cfg.member || 'ALL';
 
-  const cur = aggregateMonthCategory(transactions, { ym: month, targets, ledger, member, type });
-  const prev = aggregateMonthCategory(transactions, { ym: prevMonth, targets, ledger, member, type });
+  const cur = aggregateMonthCategory(transactions, {
+    ym: month,
+    targets,
+    ledger,
+    member,
+    type,
+    tagConfig,
+  });
+  const prev = aggregateMonthCategory(transactions, {
+    ym: prevMonth,
+    targets,
+    ledger,
+    member,
+    type,
+    tagConfig,
+  });
 
   let currentTotal = 0;
   let prevTotal = 0;
@@ -488,9 +567,10 @@ function buildCategoryMonthlySummary(rawTransactions, cfg, now = new Date()) {
     else kind = 'neutral';
   }
 
+  const displayTargets = targets.map((t) => String(tagConfig.aliases?.[t] || '').trim() || t);
   const displayCategory =
     String(cfg.label || '').trim() ||
-    (targets.length === 0 ? '全部分类' : targets.join('+'));
+    (displayTargets.length === 0 ? '全部分类' : displayTargets.join('+'));
 
   return {
     month,
@@ -503,6 +583,93 @@ function buildCategoryMonthlySummary(rawTransactions, cfg, now = new Date()) {
     currentCount: cur.count,
     prevCount: prev.count,
     kind,
+  };
+}
+
+/**
+ * Medium 组件网格布局计算：始终 2 列，行数在 2~5 之间随标签数量动态调整（2×2 ~ 2×5）
+ */
+function resolveMediumGridSpec(itemCount) {
+  const count = Math.max(0, Number(itemCount) || 0);
+  const rows = Math.min(5, Math.max(2, Math.ceil(count / 2)));
+  const cols = 2;
+  const capacity = rows * cols;
+  if (rows === 2) {
+    return { rows, cols, capacity, labelFont: 13, amountFont: 14, cellPadX: 8 };
+  }
+  if (rows === 3) {
+    return { rows, cols, capacity, labelFont: 12, amountFont: 13, cellPadX: 7 };
+  }
+  if (rows === 4) {
+    return { rows, cols, capacity, labelFont: 11, amountFont: 11.5, cellPadX: 6 };
+  }
+  return { rows, cols, capacity, labelFont: 10, amountFont: 10.5, cellPadX: 6 };
+}
+
+/**
+ * 计算当前日期月份下的分标签汇总（排除内部转账，遵循标签显示转换与汇总层级配置），
+ * 按金额绝对值从大到小排序，用于 Medium 2×2 ~ 2×5 两列表格从左到右展示。
+ */
+function buildMonthlyCategoryBreakdown(rawTransactions, cfg, now = new Date(), rawTagConfig = null) {
+  const tagConfig = normalizeTagConfig(rawTagConfig ?? cfg?.tagConfig);
+  const transactions = normalizeTransactions(rawTransactions);
+  const availableMonths = buildAvailableMonths(transactions);
+  const month = resolveEffectiveMonth(cfg?.month || 'CURRENT', availableMonths, now);
+  const type = VALID_TYPES.has(String(cfg?.type || 'ALL').toUpperCase())
+    ? String(cfg?.type || 'ALL').toUpperCase()
+    : 'ALL';
+  const ledger = cfg?.ledger || 'ALL';
+  const member = cfg?.member || 'ALL';
+
+  const map = new Map();
+  for (const t of transactions) {
+    if (isTransferTransaction(t)) continue;
+    if (!matchesLedgerFilter(t, ledger)) continue;
+    if (!String(t.date || '').startsWith(month)) continue;
+    if (member && member !== 'ALL' && t.member !== member) continue;
+    if (type === 'EXPENSE' && t.amount >= 0) continue;
+    if (type === 'INCOME' && t.amount <= 0) continue;
+
+    const key = summaryKey(t, tagConfig);
+    const cur = map.get(key) || { net: 0, count: 0 };
+    cur.net += t.amount;
+    cur.count += 1;
+    map.set(key, cur);
+  }
+
+  const items = Array.from(map.entries())
+    .map(([label, v]) => {
+      const net = round2(v.net);
+      const absAmount = round2(Math.abs(net));
+      const kind = net < 0 ? 'expense' : (net > 0 ? 'income' : 'neutral');
+      return {
+        label,
+        net,
+        absAmount,
+        count: v.count,
+        kind,
+      };
+    })
+    .sort((a, b) => {
+      if (b.absAmount !== a.absAmount) return b.absAmount - a.absAmount;
+      if (b.count !== a.count) return b.count - a.count;
+      return a.label.localeCompare(b.label, 'zh-CN');
+    });
+
+  const grid = resolveMediumGridSpec(items.length);
+  const visibleItems = items.slice(0, grid.capacity);
+  const rows = [];
+  for (let r = 0; r < grid.rows; r++) {
+    rows.push([visibleItems[r * 2] || null, visibleItems[r * 2 + 1] || null]);
+  }
+
+  return {
+    month,
+    items,
+    visibleItems,
+    totalCount: items.length,
+    grid,
+    rows,
   };
 }
 
@@ -564,6 +731,7 @@ function saveTransactionsCache(payload) {
         savedAt: Date.now(),
         data: payload.data || [],
         hasFullAccess: Boolean(payload.hasFullAccess),
+        tagConfig: payload.tagConfig ? normalizeTagConfig(payload.tagConfig) : undefined,
       })
     );
   } catch {
@@ -623,6 +791,7 @@ async function fetchTransactions(cfg) {
     const result = {
       data: Array.isArray(json.data) ? json.data : [],
       hasFullAccess: json.hasFullAccess !== false,
+      tagConfig: normalizeTagConfig(json.tagConfig),
       fromCache: false,
     };
     if (result.hasFullAccess) {
@@ -635,6 +804,7 @@ async function fetchTransactions(cfg) {
       return {
         data: cached.data,
         hasFullAccess: cached.hasFullAccess,
+        tagConfig: normalizeTagConfig(cached.tagConfig),
         fromCache: true,
         error: err instanceof Error ? err.message : String(err),
       };
@@ -648,10 +818,15 @@ function buildMockTransactions(category, now = new Date()) {
   const prevYm = prevYearMonth(curYm);
   const cat = parseCategoryTargets(category)[0] || '餐饮';
   return [
-    { id: 'm1', title: '午饭', date: `${curYm}-03`, amount: -38.5, member: 'A', category: cat, subcategory: '', ledger: 'Default', tx_type: 'normal' },
-    { id: 'm2', title: '聚餐', date: `${curYm}-09`, amount: -420.0, member: 'A', category: cat, subcategory: '', ledger: 'Default', tx_type: 'normal' },
-    { id: 'm3', title: '晚饭', date: `${curYm}-15`, amount: -168.0, member: 'B', category: cat, subcategory: '', ledger: 'Default', tx_type: 'normal' },
-    { id: 'm4', title: '采购', date: `${curYm}-21`, amount: -660.0, member: 'A', category: cat, subcategory: '', ledger: 'Default', tx_type: 'normal' },
+    { id: 'm1', title: '房租', date: `${curYm}-01`, amount: -3200.0, member: 'A', category: '住房', subcategory: '房租', ledger: 'Default', tx_type: 'normal' },
+    { id: 'm2', title: '午饭', date: `${curYm}-03`, amount: -38.5, member: 'A', category: cat, subcategory: '', ledger: 'Default', tx_type: 'normal' },
+    { id: 'm3', title: '聚餐', date: `${curYm}-09`, amount: -420.0, member: 'A', category: cat, subcategory: '', ledger: 'Default', tx_type: 'normal' },
+    { id: 'm4', title: '晚饭', date: `${curYm}-15`, amount: -168.0, member: 'B', category: cat, subcategory: '', ledger: 'Default', tx_type: 'normal' },
+    { id: 'm5', title: '采购', date: `${curYm}-21`, amount: -660.0, member: 'A', category: cat, subcategory: '', ledger: 'Default', tx_type: 'normal' },
+    { id: 'm6', title: '工资', date: `${curYm}-10`, amount: 15800.0, member: 'A', category: '工资', subcategory: '', ledger: 'Default', tx_type: 'normal' },
+    { id: 'm7', title: '牌局', date: `${curYm}-12`, amount: -287.95, member: 'A', category: '杂项', subcategory: '麻将', ledger: 'Default', tx_type: 'normal' },
+    { id: 'm8', title: '打车', date: `${curYm}-14`, amount: -195.0, member: 'B', category: '交通', subcategory: '打车', ledger: 'Default', tx_type: 'normal' },
+    { id: 'm9', title: '超市', date: `${curYm}-18`, amount: -520.0, member: 'A', category: '购物', subcategory: '日用', ledger: 'Default', tx_type: 'normal' },
     { id: 'p1', title: '上月聚餐', date: `${prevYm}-05`, amount: -520.0, member: 'A', category: cat, subcategory: '', ledger: 'Default', tx_type: 'normal' },
     { id: 'p2', title: '上月日常', date: `${prevYm}-18`, amount: -922.5, member: 'B', category: cat, subcategory: '', ledger: 'Default', tx_type: 'normal' },
   ];
@@ -870,7 +1045,7 @@ function getLcdShellMetrics(family = 'small') {
   const widgetRadius = getWidgetOuterRadius(smallSide);
   const casingPad = 10;
   const lcdRadius = Math.max(8, widgetRadius - casingPad);
-  const innerPadY = 10;
+  const innerPadY = family === 'medium' ? 8 : 10;
   const innerPadX = 12;
 
   return {
@@ -1015,14 +1190,14 @@ function createLcdWidgetShell(titleText, webUrl, family = 'small') {
 
   headerRow.addSpacer();
 
-  widget.addSpacer(4);
+  widget.addSpacer(shellFamily === 'medium' ? 3 : 4);
 
   const topRule = widget.addStack();
   topRule.backgroundColor = col(HEX.lcdRule);
   topRule.size = new Size(0, 1);
   topRule.addSpacer();
 
-  widget.addSpacer(6);
+  widget.addSpacer(shellFamily === 'medium' ? 4 : 6);
 
   return { widget, body: widget, metrics: m };
 }
@@ -1073,9 +1248,13 @@ function createPlatinumWidgetShell(titleText, webUrl, family = 'small') {
   body.borderColor = col(HEX.black);
   body.borderWidth = 1;
   body.cornerRadius = m.bodyRadius;
-  body.setPadding(9, 10, 9, 10);
+  if (shellFamily === 'medium') {
+    body.setPadding(6, 8, 6, 8);
+  } else {
+    body.setPadding(9, 10, 9, 10);
+  }
 
-  return { widget, body };
+  return { widget, body, metrics: m };
 }
 
 /**
@@ -1321,9 +1500,115 @@ function renderPlaceholderWidget(family, label, { summary, cfg }) {
   return widget;
 }
 
-/** 中号组件（4×2）预留入口 — 后续扩展可直接替换此函数实现 */
-function renderMediumWidget(ctx) {
-  return renderPlaceholderWidget('medium', 'MEDIUM', ctx);
+function renderMediumCell(parent, item, { colW, rowH, grid, isLcd }) {
+  const cell = parent.addStack();
+  cell.layoutHorizontally();
+  cell.centerAlignContent();
+  cell.size = new Size(colW, rowH);
+  cell.setPadding(0, grid.cellPadX, 0, grid.cellPadX);
+  cell.spacing = 4;
+
+  if (!item) {
+    cell.addSpacer();
+    return cell;
+  }
+
+  const labelText = cell.addText(item.label);
+  labelText.font = uiFont(grid.labelFont);
+  labelText.textColor = col(isLcd ? HEX.lcdInk : HEX.black);
+  labelText.lineLimit = 1;
+  labelText.minimumScaleFactor = 0.7;
+
+  cell.addSpacer();
+
+  const amtText = cell.addText(formatSignedYen(item.absAmount, item.kind));
+  amtText.font = monoFont(grid.amountFont);
+  amtText.lineLimit = 1;
+  amtText.minimumScaleFactor = 0.65;
+  amtText.rightAlignText();
+  if (isLcd) {
+    if (item.kind === 'expense') amtText.textColor = col(HEX.lcdDiffDown);
+    else if (item.kind === 'income') amtText.textColor = col(HEX.lcdDiffUp);
+    else amtText.textColor = col(HEX.lcdInkSub);
+  } else {
+    if (item.kind === 'expense') amtText.textColor = col(HEX.expense);
+    else if (item.kind === 'income') amtText.textColor = col(HEX.income);
+    else amtText.textColor = col(HEX.black);
+  }
+
+  return cell;
+}
+
+/**
+ * 中号组件（4×2）：当前月份全部分类汇总的 2 列表格（2×2 ~ 2×5 动态行数），
+ * 按金额绝对值从大到小、从左到右排列，支持 lcd / platinum 双主题。
+ */
+function renderMediumWidget({ transactions = [], breakdown = null, cfg = {}, tagConfig = null, meta = {} }) {
+  const data =
+    breakdown ||
+    buildMonthlyCategoryBreakdown(transactions, cfg, new Date(), tagConfig ?? cfg.tagConfig);
+  const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
+  const titleText = `${data.month}${titleSuffix}`;
+  const isLcd = normalizeWidgetTheme(cfg?.theme) === 'lcd';
+  const webUrl = buildWebAppUrl(cfg);
+
+  const { widget, body, metrics } = isLcd
+    ? createLcdWidgetShell(titleText, webUrl, 'medium')
+    : createPlatinumWidgetShell(titleText, webUrl, 'medium');
+
+  const ruleHex = isLcd ? HEX.lcdRule : HEX.g300;
+
+  if (data.items.length === 0) {
+    body.addSpacer();
+    const emptyRow = body.addStack();
+    emptyRow.layoutHorizontally();
+    emptyRow.centerAlignContent();
+    emptyRow.addSpacer();
+    const emptyText = emptyRow.addText('本月暂无分类数据');
+    emptyText.font = uiFont(12);
+    emptyText.textColor = col(isLcd ? HEX.lcdInkSub : HEX.g700);
+    emptyText.centerAlignText();
+    emptyRow.addSpacer();
+    body.addSpacer();
+  } else {
+    const tableW = isLcd
+      ? metrics.contentWidth
+      : metrics.w - metrics.padLeft - metrics.padRight - 18;
+    const tableH = isLcd
+      ? metrics.h - metrics.padTop - metrics.padBottom - 20
+      : metrics.h - metrics.padTop - metrics.titlebarHeight - 3 - metrics.padBottom - 14;
+
+    const rowCount = data.grid.rows;
+    const colW = Math.max(60, Math.floor((tableW - 1) / 2));
+    const rowH = Math.max(17, Math.floor((tableH - (rowCount - 1)) / rowCount));
+
+    for (let r = 0; r < rowCount; r++) {
+      if (r > 0) {
+        const hLine = body.addStack();
+        hLine.backgroundColor = col(ruleHex);
+        hLine.size = new Size(0, 1);
+        hLine.addSpacer();
+      }
+
+      const [leftItem, rightItem] = data.rows[r] || [null, null];
+      const rowStack = body.addStack();
+      rowStack.layoutHorizontally();
+      rowStack.centerAlignContent();
+      rowStack.spacing = 0;
+
+      renderMediumCell(rowStack, leftItem, { colW, rowH, grid: data.grid, isLcd });
+
+      const vLine = rowStack.addStack();
+      vLine.backgroundColor = col(ruleHex);
+      vLine.size = new Size(1, rowH);
+
+      renderMediumCell(rowStack, rightItem, { colW, rowH, grid: data.grid, isLcd });
+    }
+  }
+
+  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
+  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+  return widget;
 }
 
 /** 大号组件（4×4）预留入口 — 后续扩展可直接替换此函数实现 */
@@ -1447,10 +1732,14 @@ async function run(loaderConfig = {}) {
     if (!cfg.baseUrl) {
       if (cfg.useMockOnUnconfigured) {
         const mockData = buildMockTransactions(cfg.category);
-        const summary = buildCategoryMonthlySummary(mockData, cfg);
+        const tagConfig = normalizeTagConfig(cfg.tagConfig);
+        const summary = buildCategoryMonthlySummary(mockData, cfg, new Date(), tagConfig);
+        const breakdown = buildMonthlyCategoryBreakdown(mockData, cfg, new Date(), tagConfig);
         widget = renderWidgetByFamily(family, {
           transactions: mockData,
           summary,
+          breakdown,
+          tagConfig,
           cfg,
           meta: { isMock: true },
         });
@@ -1469,10 +1758,14 @@ async function run(loaderConfig = {}) {
           cfg.theme
         );
       } else {
-        const summary = buildCategoryMonthlySummary(resp.data, cfg);
+        const tagConfig = normalizeTagConfig(resp.tagConfig);
+        const summary = buildCategoryMonthlySummary(resp.data, cfg, new Date(), tagConfig);
+        const breakdown = buildMonthlyCategoryBreakdown(resp.data, cfg, new Date(), tagConfig);
         widget = renderWidgetByFamily(family, {
           transactions: resp.data,
           summary,
+          breakdown,
+          tagConfig,
           cfg,
           meta: { fromCache: resp.fromCache },
         });
@@ -1510,14 +1803,20 @@ const exported = {
   normalizeConfigUrls,
   normalizeWidgetFamily,
   normalizeWidgetTheme,
+  normalizeTagConfig,
+  resolveSummaryLevel,
   resolveWidgetFamily,
   parseWidgetParameter,
   parseCategoryTargets,
+  rawSummaryKey,
+  summaryKey,
   matchesCategoryTargets,
   prevYearMonth,
   monthNumberLabel,
   resolveEffectiveMonth,
   buildCategoryMonthlySummary,
+  resolveMediumGridSpec,
+  buildMonthlyCategoryBreakdown,
   renderWidgetByFamily,
   getPlatinumShellMetrics,
   getLcdShellMetrics,

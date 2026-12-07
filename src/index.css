@@ -1345,6 +1345,51 @@ textarea.pt-input {
   overflow: auto;
   padding: 16px;
 }
+.pt-tag-mgr-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.pt-tag-section {
+  border: 1px solid #262626;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+}
+.pt-tag-section-head {
+  padding: 10px 12px;
+  background: #eee;
+  border-bottom: 1px solid #262626;
+}
+.pt-tag-section-head h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.pt-tag-section-head p {
+  margin: 0;
+  font-size: 11px;
+  color: #555;
+  line-height: 1.45;
+}
+.pt-tag-add-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #f6f6f6;
+  border-bottom: 1px solid #ccc;
+  flex-wrap: wrap;
+}
+.pt-tag-table-box {
+  max-height: 58vh;
+  overflow: auto;
+}
+@media (max-width: 960px) {
+  .pt-tag-mgr-grid {
+    grid-template-columns: 1fr;
+  }
+}
 @media (max-width: 560px) {
   .pt-admin-desk {
     padding: 4px;

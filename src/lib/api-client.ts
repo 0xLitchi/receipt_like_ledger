@@ -1,6 +1,8 @@
 import type {
   ActivityLog,
   ApiRequestLog,
+  AppSettings,
+  TagConfig,
   Transaction,
 } from '../types';
 
@@ -221,13 +223,16 @@ export async function logoutAdmin(): Promise<void> {
 export interface TransactionsResult {
   data: Transaction[];
   hasFullAccess: boolean;
+  tagConfig?: TagConfig;
 }
 
 export async function fetchTransactions(): Promise<TransactionsResult> {
   const json = await request<Transaction[]>('/api/transactions');
+  const envelope = json as ApiEnvelope<Transaction[]> & { tagConfig?: TagConfig };
   return {
     data: Array.isArray(json.data) ? json.data : [],
     hasFullAccess: json.hasFullAccess === true,
+    tagConfig: envelope.tagConfig,
   };
 }
 
@@ -304,4 +309,31 @@ export async function fetchActivityLogs(): Promise<ActivityLog[]> {
 export async function fetchApiLogs(): Promise<ApiRequestLog[]> {
   const json = await request<ApiRequestLog[]>('/api/api-logs');
   return Array.isArray(json.data) ? json.data : [];
+}
+
+/* ------------------------------------------------------------------ */
+/* 全局设置（含标签管理配置）                                          */
+/* ------------------------------------------------------------------ */
+
+export async function fetchAppSettings(): Promise<AppSettings> {
+  const json = await request<AppSettings>('/api/settings', { auth: false });
+  return (
+    json.data ?? {
+      theme_style: 'receipt',
+      tag_config: { aliases: {}, summaryLevels: { 杂项: 2 } },
+    }
+  );
+}
+
+export async function saveTagConfig(tagConfig: TagConfig): Promise<AppSettings> {
+  const json = await request<AppSettings>('/api/settings', {
+    method: 'PUT',
+    body: { tag_config: tagConfig },
+  });
+  return (
+    json.data ?? {
+      theme_style: 'receipt',
+      tag_config: tagConfig,
+    }
+  );
 }

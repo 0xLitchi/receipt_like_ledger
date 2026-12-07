@@ -69,3 +69,17 @@ export interface ApiRequestLog {
   execution_ms: number;
   created_at?: string;
 }
+
+export type TagSummaryLevel = 1 | 2;
+
+export interface TagConfig {
+  /** 原始标签 -> 前端展示与汇总重写名称（如 { "杂项/麻将": "麻将" }） */
+  aliases: Record<string, string>;
+  /** 一级分类汇总层级：1 = 按一级汇总，2 = 按二级分类汇总 */
+  summaryLevels: Record<string, TagSummaryLevel>;
+}
+
+export interface AppSettings {
+  theme_style: 'receipt';
+  tag_config: TagConfig;
+}

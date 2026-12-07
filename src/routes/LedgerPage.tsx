@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { tokenStore } from '../lib/api-client';
-import { queryKeys, useTransactionsQuery } from '../lib/queries';
+import { queryKeys, useAppSettingsQuery, useTransactionsQuery } from '../lib/queries';
 import { queryClient } from '../lib/query-client';
 import {
   buildAvailableLedgers,
   buildAvailableYearMonths,
+  DEFAULT_TAG_CONFIG,
   matchesLedgerFilter,
+  normalizeTagConfig,
   useLedger,
 } from '../features/ledger/use-ledger';
 import { useLedgerFilters } from '../features/ledger/use-ledger-filters';
@@ -18,6 +20,7 @@ import { AdminAuthModal } from '../components/Admin/AdminAuthModal';
 export const LedgerPage: React.FC = () => {
   const navigate = useNavigate();
   const { data, isLoading, isError, error, refetch } = useTransactionsQuery();
+  const { data: settingsData, refetch: refetchSettings } = useAppSettingsQuery();
   const { filters, patch } = useLedgerFilters();
 
   const [showAuthModal, setShowAuthModal] = useState(false);
@@ -25,6 +28,10 @@ export const LedgerPage: React.FC = () => {
 
   const transactions = useMemo(() => data?.data ?? [], [data]);
   const hasFullAccess = data?.hasFullAccess ?? true;
+  const tagConfig = useMemo(
+    () => normalizeTagConfig(settingsData?.tag_config ?? data?.tagConfig ?? DEFAULT_TAG_CONFIG),
+    [settingsData, data]
+  );
 
   // 兜底：本地存有会话但服务端仍判为脱敏（token 在别处签发、刚好过期、换过部署），
   // 自动重拉一次，避免用户必须手动 F5。只触发一次，防止服务端会话无效时死循环。
@@ -63,7 +70,7 @@ export const LedgerPage: React.FC = () => {
     [filters, effectiveMonth]
   );
 
-  const { stats, dateGroups } = useLedger(transactions, effectiveFilters);
+  const { stats, dateGroups } = useLedger(transactions, effectiveFilters, tagConfig);
 
   // Ledger + month scoped transactions (used for Category breakdown & transfer tab visibility)
   const monthTransactions = useMemo(
@@ -148,8 +155,12 @@ export const LedgerPage: React.FC = () => {
           onPatchFilters={patch}
           hasFullAccess={hasFullAccess}
           isAdmin={isAdmin}
+          tagConfig={tagConfig}
           onOpenAdmin={openAdmin}
-          onRefresh={() => void refetch()}
+          onRefresh={() => {
+            void refetch();
+            void refetchSettings();
+          }}
         />
       )}
 

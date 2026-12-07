@@ -5,13 +5,16 @@ import {
   deleteTransaction,
   fetchActivityLogs,
   fetchApiLogs,
+  fetchAppSettings,
   fetchTransactions,
+  saveTagConfig,
   updateTransaction,
 } from '../lib/api-client';
-import type { ActivityLog, ApiRequestLog, Transaction } from '../types';
+import type { ActivityLog, ApiRequestLog, TagConfig, Transaction } from '../types';
 
 export const queryKeys = {
   transactions: ['transactions'] as const,
+  settings: ['settings'] as const,
   activityLogs: ['logs', 'activity'] as const,
   apiLogs: ['logs', 'api'] as const,
 };
@@ -21,6 +24,26 @@ export function useTransactionsQuery() {
   return useQuery({
     queryKey: queryKeys.transactions,
     queryFn: fetchTransactions,
+  });
+}
+
+/** 全局应用设置（含标签显示转换与汇总层级配置） */
+export function useAppSettingsQuery() {
+  return useQuery({
+    queryKey: queryKeys.settings,
+    queryFn: fetchAppSettings,
+  });
+}
+
+export function useTagConfigMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (tagConfig: TagConfig) => saveTagConfig(tagConfig),
+    onSuccess: (nextSettings) => {
+      qc.setQueryData(queryKeys.settings, nextSettings);
+      void qc.invalidateQueries({ queryKey: queryKeys.transactions });
+      void qc.invalidateQueries({ queryKey: queryKeys.activityLogs });
+    },
   });
 }
 

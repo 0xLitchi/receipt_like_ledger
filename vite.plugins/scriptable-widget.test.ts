@@ -46,19 +46,55 @@ interface LcdShellMetrics {
   contentWidth: number;
 }
 
+interface MediumBreakdownItem {
+  label: string;
+  net: number;
+  absAmount: number;
+  count: number;
+  kind: 'expense' | 'income' | 'neutral';
+}
+
+interface MediumBreakdownResult {
+  month: string;
+  items: MediumBreakdownItem[];
+  visibleItems: MediumBreakdownItem[];
+  totalCount: number;
+  grid: {
+    rows: number;
+    cols: number;
+    capacity: number;
+    labelFont: number;
+    amountFont: number;
+    cellPadX: number;
+  };
+  rows: (MediumBreakdownItem | null)[][];
+}
+
 interface WidgetExports {
   WIDGET_VERSION: string;
   WIDGET_RENDERERS: Record<string, unknown>;
   run: (loaderConfig?: Record<string, unknown>) => Promise<unknown>;
   normalizeWidgetTheme: (raw?: string) => string;
+  normalizeTagConfig: (raw?: unknown) => {
+    aliases: Record<string, string>;
+    summaryLevels: Record<string, 1 | 2>;
+  };
   resolveWidgetFamily: (cfg?: Record<string, unknown>, runtimeFamily?: string) => string;
   parseWidgetParameter: (rawParam: string, baseConfig?: Record<string, unknown>) => Record<string, unknown>;
   prevYearMonth: (ym: string) => string;
   buildCategoryMonthlySummary: (
     rawTransactions: Record<string, unknown>[],
     cfg: Record<string, unknown>,
-    now?: Date
+    now?: Date,
+    tagConfig?: unknown
   ) => WidgetSummary;
+  resolveMediumGridSpec: (itemCount: number) => MediumBreakdownResult['grid'];
+  buildMonthlyCategoryBreakdown: (
+    rawTransactions: Record<string, unknown>[],
+    cfg?: Record<string, unknown>,
+    now?: Date,
+    tagConfig?: unknown
+  ) => MediumBreakdownResult;
   renderWidgetByFamily: (family: string, ctx: Record<string, unknown>) => unknown;
   getPlatinumShellMetrics: (family?: string) => PlatinumShellMetrics;
   getLcdShellMetrics: (family?: string) => LcdShellMetrics;
@@ -481,6 +517,88 @@ describe('scriptable-widget/ledger_widget.js', () => {
       expect(lcdTexts.find((t) => t.text === '24笔')).toBeDefined();
       expect(lcdTexts.find((t) => t.text === '较10月')).toBeDefined();
       expect(lcdTexts.find((t) => t.text === '+¥29.95')?.font?.size).toBe(12);
+
+      // Medium widget dynamic grid sizing (2x2 to 2x5) + |amount| desc left-to-right sorting + tag config
+      expect(freshWidget.resolveMediumGridSpec(1).rows).toBe(2);
+      expect(freshWidget.resolveMediumGridSpec(4).rows).toBe(2);
+      expect(freshWidget.resolveMediumGridSpec(5).rows).toBe(3);
+      expect(freshWidget.resolveMediumGridSpec(6).rows).toBe(3);
+      expect(freshWidget.resolveMediumGridSpec(7).rows).toBe(4);
+      expect(freshWidget.resolveMediumGridSpec(8).rows).toBe(4);
+      expect(freshWidget.resolveMediumGridSpec(9).rows).toBe(5);
+      expect(freshWidget.resolveMediumGridSpec(12).rows).toBe(5);
+
+      const decTxs = [
+        { id: '1', date: '2026-12-01', amount: -3200, category: '住房', subcategory: '房租', ledger: 'Default' },
+        { id: '2', date: '2026-12-02', amount: 15800, category: '工资', subcategory: '', ledger: 'Default' },
+        { id: '3', date: '2026-12-03', amount: -287.95, category: '杂项', subcategory: '麻将', ledger: 'Default' },
+        { id: '4', date: '2026-12-04', amount: -420, category: '餐饮', subcategory: '聚餐', ledger: 'Default' },
+        { id: '5', date: '2026-12-05', amount: -88, category: '餐饮', subcategory: '咖啡', ledger: 'Default' },
+        { id: '6', date: '2026-12-06', amount: -520, category: '交通', subcategory: '高铁', ledger: 'Default' },
+        { id: '7', date: '2026-11-28', amount: -9999, category: '上月', subcategory: '', ledger: 'Default' },
+        { id: '8', date: '2026-12-07', amount: 5000, category: '转账', subcategory: '内部', ledger: 'Default', to_ledger: '储蓄', tx_type: 'transfer' },
+      ];
+      const tagCfg = {
+        aliases: { '杂项/麻将': '麻将', '餐饮/咖啡': '咖啡' },
+        summaryLevels: { 杂项: 2, 餐饮: 2 },
+      };
+      const breakdown = freshWidget.buildMonthlyCategoryBreakdown(
+        decTxs,
+        { month: 'CURRENT', ledger: 'ALL', type: 'ALL' },
+        new Date('2026-12-07T08:00:00Z'),
+        tagCfg
+      );
+      expect(breakdown.month).toBe('2026-12');
+      // 6 non-transfer categories in 2026-12 -> 2x3 grid
+      expect(breakdown.grid.rows).toBe(3);
+      expect(breakdown.grid.cols).toBe(2);
+      // Sorted by |amount| descending, left to right:
+      // Row 0: 工资 (+15800), 住房 (-3200)
+      // Row 1: 交通 (-520), 餐饮/聚餐 (-420)
+      // Row 2: 麻将 (-287.95), 咖啡 (-88)
+      expect(breakdown.rows.map((r) => r.map((c) => c?.label))).toEqual([
+        ['工资', '住房'],
+        ['交通', '餐饮/聚餐'],
+        ['麻将', '咖啡'],
+      ]);
+
+      // Render medium widget in LCD and Platinum themes
+      const medLcd = freshWidget.renderWidgetByFamily('medium', {
+        transactions: decTxs,
+        breakdown,
+        tagConfig: tagCfg,
+        cfg: { refreshMinutes: 30, theme: 'lcd' },
+        meta: {},
+      }) as MockListWidget;
+      const medLcdTexts: string[] = [];
+      const walkMed = (n: MockNode) => {
+        if (n.kind === 'text' && n.text) medLcdTexts.push(n.text);
+        for (const c of n.children || []) walkMed(c);
+      };
+      walkMed(medLcd.root);
+      expect(medLcdTexts).toContain('2026-12');
+      expect(medLcdTexts).toContain('工资');
+      expect(medLcdTexts).toContain('+¥15,800.00');
+      expect(medLcdTexts).toContain('麻将');
+      expect(medLcdTexts).toContain('-¥287.95');
+      expect(medLcdTexts.some((t) => /LEDGER|LCD/i.test(t))).toBe(false);
+
+      const medPlat = freshWidget.renderWidgetByFamily('medium', {
+        transactions: decTxs,
+        breakdown,
+        tagConfig: tagCfg,
+        cfg: { refreshMinutes: 30, theme: 'platinum' },
+        meta: {},
+      }) as MockListWidget;
+      const medPlatTexts: string[] = [];
+      const walkPlat = (n: MockNode) => {
+        if (n.kind === 'text' && n.text) medPlatTexts.push(n.text);
+        for (const c of n.children || []) walkPlat(c);
+      };
+      walkPlat(medPlat.root);
+      expect(medPlatTexts).toContain('2026-12');
+      expect(medPlatTexts).toContain('住房');
+      expect(medPlatTexts).toContain('-¥3,200.00');
     } finally {
       Object.assign(globals, prev);
     }

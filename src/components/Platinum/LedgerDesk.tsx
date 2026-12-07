@@ -1,8 +1,8 @@
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
-import type { DateGroup, LedgerFilters, LedgerType, SummaryStats, Transaction } from '../../types';
+import type { DateGroup, LedgerFilters, LedgerType, SummaryStats, TagConfig, Transaction } from '../../types';
 import {
-  categoryLabel,
   computeCategoryBarWidths,
+  displayCategoryLabel,
   isTransferTransaction,
   normalizeLedgerName,
   summaryKey,
@@ -25,6 +25,7 @@ interface LedgerDeskProps {
   onPatchFilters: (next: Partial<LedgerFilters>) => void;
   hasFullAccess: boolean;
   isAdmin: boolean;
+  tagConfig?: TagConfig;
   onOpenAdmin: () => void;
   onRefresh: () => void;
 }
@@ -55,6 +56,7 @@ export const LedgerDesk: React.FC<LedgerDeskProps> = ({
   onPatchFilters,
   hasFullAccess,
   isAdmin,
+  tagConfig,
   onOpenAdmin,
   onRefresh,
 }) => {
@@ -146,7 +148,7 @@ export const LedgerDesk: React.FC<LedgerDeskProps> = ({
 
     const map = new Map<string, { net: number; count: number }>();
     scope.forEach((t) => {
-      const key = summaryKey(t);
+      const key = summaryKey(t, tagConfig);
       const cur = map.get(key) || { net: 0, count: 0 };
       cur.net += hasFullAccess ? t.amount : 0;
       cur.count += 1;
@@ -170,7 +172,7 @@ export const LedgerDesk: React.FC<LedgerDeskProps> = ({
     });
 
     return list;
-  }, [monthTransactions, filters.member, filters.type, hasFullAccess]);
+  }, [monthTransactions, filters.member, filters.type, hasFullAccess, tagConfig]);
 
   // Flat index per transaction row (caps entry slot-machine animation to top rows)
   const rowIndexMap = useMemo(() => {
@@ -212,7 +214,7 @@ export const LedgerDesk: React.FC<LedgerDeskProps> = ({
         const toLedger = isTransferOut
           ? tx.counterpartyLedger || normalizeLedgerName(tx.to_ledger)
           : legLedger;
-        const cat = categoryLabel(tx);
+        const cat = displayCategoryLabel(tx, tagConfig);
         const rowCatLabel = isTransferIn
           ? '转账/转入'
           : isTransferOut
@@ -240,7 +242,7 @@ export const LedgerDesk: React.FC<LedgerDeskProps> = ({
       }
     }
     return out;
-  }, [dateGroups, hasFullAccess]);
+  }, [dateGroups, hasFullAccess, tagConfig]);
 
   const { hideWho } = useLiveColumnWidths(liveListRef, liveRowSamples);
 
@@ -541,7 +543,7 @@ export const LedgerDesk: React.FC<LedgerDeskProps> = ({
                       ? tx.counterpartyLedger || normalizeLedgerName(tx.to_ledger)
                       : legLedger;
                     const isNonDefaultLedger = legLedger !== 'Default';
-                    const cat = categoryLabel(tx);
+                    const cat = displayCategoryLabel(tx, tagConfig);
                     const rowCatLabel = isTransferIn
                       ? '转账/转入'
                       : isTransferOut

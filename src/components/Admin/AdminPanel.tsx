@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import type { ActivityLog, ApiRequestLog, Transaction, TransactionKind } from '../../types';
+import type { ActivityLog, ApiRequestLog, TagConfig, Transaction, TransactionKind } from '../../types';
 import { queryClient } from '../../lib/query-client';
 import { queryKeys } from '../../lib/queries';
 import { ApiError, fetchActivityLogs, fetchApiLogs, fetchTransactions } from '../../lib/api-client';
 import {
   buildAvailableLedgers,
+  DEFAULT_TAG_CONFIG,
   isTransferTransaction,
   normalizeLedgerName,
 } from '../../features/ledger/use-ledger';
@@ -20,11 +21,15 @@ import { PixelDot, PlatinumWindow } from '../Platinum/PlatinumChrome';
 import { AddTransactionModal } from './AddTransactionModal';
 import { CsvExportModal } from './CsvExportModal';
 import { CsvImportModal } from './CsvImportModal';
+import { TagManagementTab } from './TagManagementTab';
 
 interface AdminPanelProps {
   isOpen: boolean;
   onClose: () => void;
   transactions: Transaction[];
+  tagConfig?: TagConfig;
+  savingTagConfig?: boolean;
+  onSaveTagConfig?: (nextConfig: TagConfig) => Promise<void>;
   onRefresh?: () => Promise<void>;
   onBatchSave: (items: Transaction[], deletedIds: string[]) => Promise<void>;
   onLogout: () => void;
@@ -44,11 +49,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   isOpen,
   onClose,
   transactions,
+  tagConfig = DEFAULT_TAG_CONFIG,
+  savingTagConfig = false,
+  onSaveTagConfig,
   onRefresh,
   onBatchSave,
   onLogout,
 }) => {
-  const [activeTab, setActiveTab] = useState<'data' | 'log' | 'reqlog' | 'general'>('data');
+  const [activeTab, setActiveTab] = useState<'data' | 'tags' | 'log' | 'reqlog' | 'general'>('data');
 
   const [refreshingData, setRefreshingData] = useState(false);
   const [rows, setRows] = useState<Transaction[]>([]);
@@ -516,6 +524,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     });
   }, []);
 
+  const handleSaveTagConfig = useCallback(
+    async (nextConfig: TagConfig) => {
+      if (!onSaveTagConfig) return;
+      await onSaveTagConfig(nextConfig);
+      const aliasCount = Object.keys(nextConfig.aliases).length;
+      const level2Count = Object.values(nextConfig.summaryLevels).filter((v) => v === 2).length;
+      const detailText = `标签配置已保存：${aliasCount} 条显示转换规则，${level2Count} 个一级分类按二级汇总`;
+      setStatusMsg({ type: 'success', text: detailText });
+      setSqlToast({ title: '标签配置已更新', detail: detailText });
+      if (sqlToastTimerRef.current !== null) {
+        window.clearTimeout(sqlToastTimerRef.current);
+      }
+      sqlToastTimerRef.current = window.setTimeout(() => {
+        setSqlToast(null);
+        setStatusMsg(null);
+        sqlToastTimerRef.current = null;
+      }, 5000);
+    },
+    [onSaveTagConfig]
+  );
+
   if (!isOpen) return null;
 
   const isAllFilteredSelected =
@@ -543,6 +572,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             onClick={() => setActiveTab('data')}
           >
             Data (数据维护)
+          </button>
+          <button
+            type="button"
+            className={`pt-btn tab${activeTab === 'tags' ? ' on' : ''}`}
+            onClick={() => setActiveTab('tags')}
+          >
+            Tags (标签管理)
           </button>
           <button
             type="button"
@@ -902,6 +938,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <span>{lastSavedTime ? `上次保存 ${lastSavedTime}` : '就绪'}</span>
             </div>
           </>
+        )}
+
+        {/* ==================== TAB 1.5: TAG MANAGEMENT ==================== */}
+        {activeTab === 'tags' && (
+          <TagManagementTab
+            transactions={transactions}
+            tagConfig={tagConfig}
+            saving={savingTagConfig}
+            onSave={handleSaveTagConfig}
+          />
         )}
 
         {/* ==================== TAB 2: ACTIVITY LOGS ==================== */}

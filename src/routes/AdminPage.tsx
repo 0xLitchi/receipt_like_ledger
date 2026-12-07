@@ -1,14 +1,26 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AdminPanel } from '../components/Admin/AdminPanel';
-import { useTransactionMutations, useTransactionsQuery } from '../lib/queries';
+import {
+  useAppSettingsQuery,
+  useTagConfigMutation,
+  useTransactionMutations,
+  useTransactionsQuery,
+} from '../lib/queries';
+import { DEFAULT_TAG_CONFIG, normalizeTagConfig } from '../features/ledger/use-ledger';
 import { queryClient } from '../lib/query-client';
 import { checkAdminSession, logoutAdmin, tokenStore } from '../lib/api-client';
 
 export const AdminPage: React.FC = () => {
   const navigate = useNavigate();
   const { data, refetch } = useTransactionsQuery();
+  const { data: settingsData, refetch: refetchSettings } = useAppSettingsQuery();
   const { batch } = useTransactionMutations();
+  const tagConfigMutation = useTagConfigMutation();
+  const tagConfig = React.useMemo(
+    () => normalizeTagConfig(settingsData?.tag_config ?? data?.tagConfig ?? DEFAULT_TAG_CONFIG),
+    [settingsData, data]
+  );
 
   const backToLedger = () => navigate('/', { replace: true });
 
@@ -38,8 +50,13 @@ export const AdminPage: React.FC = () => {
       isOpen
       onClose={backToLedger}
       transactions={data?.data ?? []}
+      tagConfig={tagConfig}
+      savingTagConfig={tagConfigMutation.isPending}
+      onSaveTagConfig={async (nextConfig) => {
+        await tagConfigMutation.mutateAsync(nextConfig);
+      }}
       onRefresh={async () => {
-        await refetch();
+        await Promise.all([refetch(), refetchSettings()]);
       }}
       onBatchSave={async (items, deletedIds) => {
         // 失败明细与 401 中断由 batchSaveTransactions 直接抛出，这里只需等待结果

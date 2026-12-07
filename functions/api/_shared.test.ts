@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getTableNames, resolveTablePrefix } from './_shared';
+import { DEFAULT_TAG_CONFIG, getTableNames, normalizeTagConfig, resolveTablePrefix } from './_shared';
 
 describe('resolveTablePrefix & getTableNames', () => {
   it('returns empty prefix and default table names when unset', () => {
@@ -31,5 +31,35 @@ describe('resolveTablePrefix & getTableNames', () => {
     expect(resolveTablePrefix('test_; DROP TABLE transactions;--')).toBe('');
     expect(resolveTablePrefix('123_invalid')).toBe('');
     expect(resolveTablePrefix('a-b')).toBe('');
+  });
+});
+
+describe('normalizeTagConfig', () => {
+  it('falls back to default config on empty or invalid input', () => {
+    expect(normalizeTagConfig(undefined)).toEqual(DEFAULT_TAG_CONFIG);
+    expect(normalizeTagConfig('')).toEqual(DEFAULT_TAG_CONFIG);
+    expect(normalizeTagConfig('not-json')).toEqual(DEFAULT_TAG_CONFIG);
+  });
+
+  it('sanitizes aliases and preserves explicit summary levels including 杂项=1', () => {
+    const parsed = normalizeTagConfig(
+      JSON.stringify({
+        aliases: {
+          ' 杂项/麻将 ': ' 麻将 ',
+          餐饮: '餐饮', // 相同则忽略
+          '': '无效',
+          交通: '   ',
+        },
+        summaryLevels: {
+          杂项: 1,
+          餐饮: 2,
+          无效: 3,
+        },
+      })
+    );
+    expect(parsed).toEqual({
+      aliases: { '杂项/麻将': '麻将' },
+      summaryLevels: { 杂项: 1, 餐饮: 2 },
+    });
   });
 });

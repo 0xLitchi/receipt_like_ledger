@@ -7,15 +7,18 @@ import {
   categoryLabel,
   computeCategoryBarWidths,
   computeStats,
+  displayCategoryLabel,
   expandTransactionsForDisplay,
   filterTransactions,
   groupByDate,
   isTransferTransaction,
   matchesLedgerFilter,
   normalizeLedgerName,
+  rawSummaryKey,
+  resolveSummaryLevel,
   summaryKey,
 } from './use-ledger';
-import type { LedgerFilters, Transaction } from '../../types';
+import type { LedgerFilters, TagConfig, Transaction } from '../../types';
 
 const t = (over: Partial<Transaction>): Transaction => ({
   id: Math.random().toString(36),
@@ -357,5 +360,50 @@ describe('computeCategoryBarWidths', () => {
     expect(computeCategoryBarWidths([0, 0])).toEqual([0, 0]);
     expect(computeCategoryBarWidths([120])).toEqual([100]);
     expect(computeCategoryBarWidths([100, 0])).toEqual([100, 0]);
+  });
+});
+
+describe('tag config: aliases and summary levels', () => {
+  it('rewrites display & summary labels and supports configurable summary levels', () => {
+    const cfg: TagConfig = {
+      aliases: {
+        '杂项/麻将': '麻将',
+        '餐饮/咖啡': '咖啡',
+      },
+      summaryLevels: {
+        杂项: 2,
+        餐饮: 2,
+      },
+    };
+
+    const mahjong = t({ category: '杂项', subcategory: '麻将', amount: -100 });
+    const coffee = t({ category: '餐饮', subcategory: '咖啡', amount: -32 });
+    const lunch = t({ category: '餐饮', subcategory: '午饭', amount: -45 });
+    const taxi = t({ category: '交通', subcategory: '打车', amount: -28 });
+
+    expect(resolveSummaryLevel('杂项', cfg)).toBe(2);
+    expect(resolveSummaryLevel('餐饮', cfg)).toBe(2);
+    expect(resolveSummaryLevel('交通', cfg)).toBe(1);
+
+    expect(rawSummaryKey(mahjong, cfg)).toBe('杂项/麻将');
+    expect(summaryKey(mahjong, cfg)).toBe('麻将');
+    expect(displayCategoryLabel(mahjong, cfg)).toBe('麻将');
+
+    expect(rawSummaryKey(coffee, cfg)).toBe('餐饮/咖啡');
+    expect(summaryKey(coffee, cfg)).toBe('咖啡');
+    expect(displayCategoryLabel(coffee, cfg)).toBe('咖啡');
+
+    expect(summaryKey(lunch, cfg)).toBe('餐饮/午饭');
+    expect(summaryKey(taxi, cfg)).toBe('交通');
+
+    // 把杂项改为一级汇总时不再拆分子分类
+    const level1Cfg: TagConfig = { aliases: {}, summaryLevels: { 杂项: 1 } };
+    expect(summaryKey(mahjong, level1Cfg)).toBe('杂项');
+
+    // 按转换后的标签过滤和搜索
+    const all = [mahjong, coffee, lunch, taxi];
+    expect(filterTransactions(all, { ...base, category: '麻将' }, cfg)).toHaveLength(1);
+    expect(filterTransactions(all, { ...base, search: '咖啡' }, cfg)).toHaveLength(1);
+    expect(buildFilterOptions(all, cfg).categories).toEqual(['餐饮/午饭', '交通', '咖啡', '麻将']);
   });
 });

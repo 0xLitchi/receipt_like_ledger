@@ -66,6 +66,121 @@ export interface ApiRequestLogRow {
   created_at?: string;
 }
 
+export interface TagConfig {
+  /** 原始标签 -> 前端展示与汇总重写名称（如 { "杂项/麻将": "麻将" }） */
+  aliases: Record<string, string>;
+  /** 一级分类汇总层级：1 = 按一级汇总，2 = 按二级分类汇总（默认仅“杂项”为 2） */
+  summaryLevels: Record<string, 1 | 2>;
+}
+
+export const DEFAULT_TAG_CONFIG: TagConfig = {
+  aliases: {},
+  summaryLevels: { 杂项: 2 },
+};
+
+export const normalizeTagConfig = (raw: unknown): TagConfig => {
+  let parsed: unknown = raw;
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (!trimmed) {
+      return {
+        aliases: {},
+        summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels },
+      };
+    }
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return {
+        aliases: {},
+        summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels },
+      };
+    }
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return {
+      aliases: {},
+      summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels },
+    };
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  const aliases: Record<string, string> = {};
+  if (obj.aliases && typeof obj.aliases === 'object' && !Array.isArray(obj.aliases)) {
+    for (const [rawKey, rawVal] of Object.entries(obj.aliases as Record<string, unknown>)) {
+      const k = String(rawKey ?? '').trim();
+      const v = String(rawVal ?? '').trim();
+      if (k && v && v !== k) {
+        aliases[k] = v;
+      }
+    }
+  }
+
+  let summaryLevels: Record<string, 1 | 2>;
+  if (obj.summaryLevels && typeof obj.summaryLevels === 'object' && !Array.isArray(obj.summaryLevels)) {
+    summaryLevels = {};
+    for (const [rawKey, rawLevel] of Object.entries(obj.summaryLevels as Record<string, unknown>)) {
+      const k = String(rawKey ?? '').trim();
+      const levelNum = Number(rawLevel);
+      if (k && (levelNum === 1 || levelNum === 2)) {
+        summaryLevels[k] = levelNum;
+      }
+    }
+  } else {
+    summaryLevels = { ...DEFAULT_TAG_CONFIG.summaryLevels };
+  }
+
+  return { aliases, summaryLevels };
+};
+
+export const ensureAppSettingsTable = async (
+  db: D1Database,
+  env?: Pick<SharedEnv, 'DB_TABLE_PREFIX'>
+): Promise<void> => {
+  const { appSettings } = getTableNames(env);
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS ${appSettings} (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`
+  ).run();
+};
+
+export const readTagConfig = async (
+  db: D1Database | undefined,
+  env?: Pick<SharedEnv, 'DB_TABLE_PREFIX'>
+): Promise<TagConfig> => {
+  if (!db) {
+    return {
+      aliases: {},
+      summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels },
+    };
+  }
+  try {
+    await ensureAppSettingsTable(db, env);
+    const { appSettings } = getTableNames(env);
+    const row = await db
+      .prepare(`SELECT value FROM ${appSettings} WHERE key = ?`)
+      .bind('tag_config')
+      .first<{ value?: string }>();
+    if (!row || typeof row.value !== 'string') {
+      return {
+        aliases: {},
+        summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels },
+      };
+    }
+    return normalizeTagConfig(row.value);
+  } catch (e) {
+    console.warn('Failed to read tag_config', e);
+    return {
+      aliases: {},
+      summaryLevels: { ...DEFAULT_TAG_CONFIG.summaryLevels },
+    };
+  }
+};
+
 // 剥离换行符 (\r, \n)、制表符、多余空格及引号
 export const cleanSecretString = (str?: string | null): string => {
   if (!str) return '';
