@@ -34,6 +34,16 @@ function expandsVertically(node: SimWidgetNode, parentLayout: 'horizontal' | 've
   return node.children.some((child) => expandsVertically(child, 'horizontal'));
 }
 
+function containsShrinkableText(node: SimWidgetNode): boolean {
+  if (node.kind === 'text') {
+    return node.minimumScaleFactor !== null && node.minimumScaleFactor < 1;
+  }
+  if (node.kind === 'stack') {
+    return node.children.some(containsShrinkableText);
+  }
+  return false;
+}
+
 function fontToCssStyle(font: SimFont | null): React.CSSProperties {
   if (!font) {
     return {
@@ -94,8 +104,13 @@ const SimTextView: React.FC<SimTextViewProps> = ({ node, parentLayout, layoutKey
     display: 'block',
     maxWidth: '100%',
     minWidth: 0,
-    // 在横向行内：右对齐金额优先保持完整，左对齐标题在空间不足时先收缩/省略
-    flexShrink: parentLayout === 'horizontal' ? (node.align === 'right' ? 0 : 1) : 0,
+    // 在横向行内：右对齐金额和不可缩放文本（如前缀 Emoji）保持完整，允许缩放的左对齐标题在空间不足时先收缩
+    flexShrink:
+      parentLayout === 'horizontal'
+        ? node.align === 'right' || !minFactor || minFactor >= 1
+          ? 0
+          : 1
+        : 0,
     whiteSpace: isSingleLine ? 'nowrap' : 'normal',
     overflow: node.lineLimit ? 'hidden' : undefined,
     textOverflow: isSingleLine ? 'ellipsis' : undefined,
@@ -198,8 +213,8 @@ function renderStack(
       style.width = '100%';
     }
   } else {
-    // 未固定宽度的内容块（如分类徽章）在空间充裕时保持自然宽度，溢出时允许触发 minimumScaleFactor
-    style.flexShrink = parentLayout === 'horizontal' ? 1 : 0;
+    // 仅含可缩放文本的内容块（如分类徽章/标签行）在溢出时收缩，纯图标/Emoji 包装栈保持自然宽度不被裁切
+    style.flexShrink = parentLayout === 'horizontal' && containsShrinkableText(node) ? 1 : 0;
   }
 
   if (node.size && node.size.height > 0) {

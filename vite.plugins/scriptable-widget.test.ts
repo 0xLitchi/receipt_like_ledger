@@ -106,6 +106,7 @@ interface WidgetExports {
   formatYen: (amount: number) => string;
   formatSignedYen: (amount: number, kind?: 'expense' | 'income' | 'neutral') => string;
   formatDiffYen: (diff: number) => string;
+  splitLeadingEmoji: (rawLabel: string) => { emoji: string; text: string; hasCjk: boolean } | null;
 }
 
 function loadWidgetModule(): WidgetExports {
@@ -369,6 +370,7 @@ describe('scriptable-widget/ledger_widget.js', () => {
       text?: string;
       font?: MockFont;
       textAlign?: string;
+      alignContent?: string;
       cornerRadius?: number;
       padding?: number[];
       size?: MockSize;
@@ -380,7 +382,9 @@ describe('scriptable-widget/ledger_widget.js', () => {
       addImage?: (img: unknown) => MockNode;
       layoutHorizontally?: () => void;
       layoutVertically?: () => void;
+      topAlignContent?: () => void;
       centerAlignContent?: () => void;
+      bottomAlignContent?: () => void;
       centerAlignText?: () => void;
       rightAlignText?: () => void;
       setPadding?: (...p: number[]) => void;
@@ -420,7 +424,15 @@ describe('scriptable-widget/ledger_widget.js', () => {
         },
         layoutHorizontally() {},
         layoutVertically() {},
-        centerAlignContent() {},
+        topAlignContent() {
+          node.alignContent = 'top';
+        },
+        centerAlignContent() {
+          node.alignContent = 'center';
+        },
+        bottomAlignContent() {
+          node.alignContent = 'bottom';
+        },
         setPadding(...p: number[]) {
           node.padding = p;
         },
@@ -727,6 +739,76 @@ describe('scriptable-widget/ledger_widget.js', () => {
         expect(cellStacks[0]?.size?.width).toBe(0);
         expect((cellStacks[0]?.size?.height ?? 0) > 0).toBe(true);
       }
+
+      // 前缀 Emoji 标签拆分与底部齐平补偿：纯英文（Trip Trip）上抬幅度应大于中文（麻将），纯文字不拆分
+      expect(freshWidget.splitLeadingEmoji('💳账单')).toEqual({
+        emoji: '💳',
+        text: '账单',
+        hasCjk: true,
+      });
+      expect(freshWidget.splitLeadingEmoji('🚢Trip Trip')).toEqual({
+        emoji: '🚢',
+        text: 'Trip Trip',
+        hasCjk: false,
+      });
+      expect(freshWidget.splitLeadingEmoji('🀄 麻将')).toEqual({
+        emoji: '🀄',
+        text: '麻将',
+        hasCjk: true,
+      });
+      expect(freshWidget.splitLeadingEmoji('杂项/其它')).toBeNull();
+      expect(freshWidget.splitLeadingEmoji('🀄')).toBeNull();
+
+      const emojiTxs = [
+        { date: '2026-12-01', amount: -3870.72, category: '账单', subcategory: '', ledger: 'Default', tx_type: 'normal' },
+        { date: '2026-12-02', amount: 1900.0, category: '杂项', subcategory: '其它', ledger: 'Default', tx_type: 'normal' },
+        { date: '2026-12-03', amount: -1785.0, category: '旅游', subcategory: '', ledger: 'Default', tx_type: 'normal' },
+        { date: '2026-12-04', amount: -575.0, category: '杂项', subcategory: '麻将', ledger: 'Default', tx_type: 'normal' },
+      ];
+      const emojiTagCfg = {
+        aliases: { 账单: '💳账单', 旅游: '🚢Trip Trip', '杂项/麻将': '🀄 麻将' },
+        summaryLevels: { 杂项: 2 },
+      };
+      const emojiBreakdown = freshWidget.buildMonthlyCategoryBreakdown(
+        emojiTxs,
+        { ledger: 'ALL', member: 'ALL' },
+        new Date(2026, 11, 8),
+        emojiTagCfg
+      );
+      const emojiMd = freshWidget.renderWidgetByFamily('medium', {
+        transactions: emojiTxs,
+        breakdown: emojiBreakdown,
+        tagConfig: emojiTagCfg,
+        cfg: { baseUrl: 'https://demo.pages.dev', refreshMinutes: 30, theme: 'AUTO' },
+        widgetConfig: { theme: 'lcd', fontSizes: { medium2x2: { labelFont: 16, amountFont: 13 } } },
+        meta: {},
+      }) as MockListWidget;
+
+      const alignedRows: MockNode[] = [];
+      const walkAligned = (n: MockNode) => {
+        if (n.kind === 'stack' && n.alignContent === 'bottom') {
+          alignedRows.push(n);
+        }
+        for (const c of n.children || []) walkAligned(c);
+      };
+      walkAligned(emojiMd.root);
+      // 3 个带 Emoji 的标签（💳账单、🚢Trip Trip、🀄 麻将）均拆为底部对齐子栈；杂项/其它保持单文本节点
+      expect(alignedRows.length).toBe(3);
+      const tripRow = alignedRows.find((r) =>
+        r.children?.some((c) => c.kind === 'text' && c.text === 'Trip Trip')
+      );
+      const mjRow = alignedRows.find((r) =>
+        r.children?.some((c) => c.kind === 'text' && c.text === '麻将')
+      );
+      expect(tripRow).toBeDefined();
+      expect(mjRow).toBeDefined();
+      const tripEmojiWrap = tripRow!.children![0];
+      const mjEmojiWrap = mjRow!.children![0];
+      // Emoji 字号按 0.80× 缩小（16 * 0.8 = 13），并施加底部 padding 上抬，拉丁文上抬大于中文
+      expect(tripEmojiWrap.children?.[0]?.font?.size).toBe(13);
+      expect(mjEmojiWrap.children?.[0]?.font?.size).toBe(13);
+      expect((tripEmojiWrap.padding?.[2] ?? 0) > (mjEmojiWrap.padding?.[2] ?? 0)).toBe(true);
+      expect((mjEmojiWrap.padding?.[2] ?? 0) > 0).toBe(true);
     } finally {
       Object.assign(globals, prev);
     }

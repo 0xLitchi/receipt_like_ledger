@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.4.5 */
+/* LEDGER_WIDGET_MODULE v1.4.6 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 桌面小组件（Small 2×2 & Medium 4×2）
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME;theme=paper
  */
 
-const WIDGET_VERSION = '1.4.5';
+const WIDGET_VERSION = '1.4.6';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -298,6 +298,74 @@ function uiFont(size, weight = 'regular') {
 
 function monoFont(size) {
   return activeFontMono ? new Font(activeFontMono, size) : Font.mediumMonospacedSystemFont(size);
+}
+
+const LEADING_EMOJI_RE =
+  /^((?:\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*))(\s*)(.+)$/u;
+const HAS_CJK_RE = /[\u3000-\u9FFF\uF900-\uFAFF]/;
+
+/**
+ * 拆分标签开头的 Emoji 与后续文字（如 "🚢Trip Trip" / "🀄 麻将" / "💳账单"）。
+ * 纯文字或纯 Emoji 返回 null。
+ */
+function splitLeadingEmoji(rawLabel) {
+  const str = String(rawLabel || '');
+  const match = str.match(LEADING_EMOJI_RE);
+  if (!match) return null;
+  const emoji = match[1];
+  const text = match[3].trim();
+  if (!emoji || !text) return null;
+  return {
+    emoji,
+    text,
+    hasCjk: HAS_CJK_RE.test(text),
+  };
+}
+
+/**
+ * 渲染分类标签文本：
+ * Apple Color Emoji 在 iOS CoreText 中会下沉到基线以下（descender 区）且实际高度明显大于同行文字，
+ * 直接放在同一个 WidgetText 内会导致 🚢/🀄 等贴边 Emoji 下缘明显低于旁边文字。
+ * 拆分后按 0.80× 字号独立渲染，并在底部对齐行内微幅上抬，使 Emoji 与文字下边保持水平齐平。
+ */
+function addAlignedLabel(
+  parent,
+  label,
+  { fontSize, weight = 'regular', colorHex, minimumScaleFactor = 0.7 }
+) {
+  const parts = splitLeadingEmoji(label);
+  if (!parts) {
+    const t = parent.addText(String(label || ''));
+    t.font = uiFont(fontSize, weight);
+    t.textColor = col(colorHex);
+    t.lineLimit = 1;
+    t.minimumScaleFactor = minimumScaleFactor;
+    return t;
+  }
+
+  const emojiFontSize = Math.max(8, Math.round(fontSize * 0.8 * 2) / 2);
+  // CJK 底边高于行框底沿约 0.11×S，纯拉丁基线高于行框底沿约 0.21×S
+  const liftPt = Math.round(fontSize * (parts.hasCjk ? 0.13 : 0.21) * 2) / 2;
+  const gap = Math.max(2, Math.round(fontSize * 0.16 * 2) / 2);
+
+  const row = parent.addStack();
+  row.layoutHorizontally();
+  row.bottomAlignContent();
+  row.spacing = gap;
+
+  const emojiWrap = row.addStack();
+  emojiWrap.setPadding(0, 0, liftPt, 0);
+  const emojiNode = emojiWrap.addText(parts.emoji);
+  emojiNode.font = uiFont(emojiFontSize, weight);
+  emojiNode.lineLimit = 1;
+
+  const textNode = row.addText(parts.text);
+  textNode.font = uiFont(fontSize, weight);
+  textNode.textColor = col(colorHex);
+  textNode.lineLimit = 1;
+  textNode.minimumScaleFactor = minimumScaleFactor;
+
+  return row;
 }
 
 // ============================================================================
@@ -1420,11 +1488,12 @@ function renderSmallLcdWidget({ summary, cfg, widgetConfig = null, meta = {} }) 
   pill.cornerRadius = 4;
   pill.setPadding(2, 7, 2, 7);
 
-  const catText = pill.addText(summary.displayCategory);
-  catText.font = uiFont(smallFonts.labelFont);
-  catText.textColor = col(HEX.lcdPillFg);
-  catText.lineLimit = 1;
-  catText.minimumScaleFactor = 0.7;
+  addAlignedLabel(pill, summary.displayCategory, {
+    fontSize: smallFonts.labelFont,
+    weight: 'regular',
+    colorHex: HEX.lcdPillFg,
+    minimumScaleFactor: 0.7,
+  });
 
   topRow.addSpacer();
 
@@ -1541,11 +1610,12 @@ function renderSmallBentoWidget({ summary, cfg, widgetConfig = null, meta = {} }
 
   mainCard.addSpacer(6);
 
-  const catText = mainCard.addText(summary.displayCategory);
-  catText.font = uiFont(smallFonts.labelFont, 'semibold');
-  catText.textColor = col(HEX.bentoInk);
-  catText.lineLimit = 1;
-  catText.minimumScaleFactor = 0.72;
+  addAlignedLabel(mainCard, summary.displayCategory, {
+    fontSize: smallFonts.labelFont,
+    weight: 'semibold',
+    colorHex: HEX.bentoInk,
+    minimumScaleFactor: 0.72,
+  });
 
   mainCard.addSpacer();
 
@@ -1651,11 +1721,12 @@ function renderSmallPaperWidget({ summary, cfg, widgetConfig = null, meta = {} }
   else if (summary.kind === 'income') accent.backgroundColor = col(HEX.income);
   else accent.backgroundColor = col(HEX.paperInkSub);
 
-  const catText = catRow.addText(summary.displayCategory);
-  catText.font = uiFont(smallFonts.labelFont, 'semibold');
-  catText.textColor = col(HEX.paperInk);
-  catText.lineLimit = 1;
-  catText.minimumScaleFactor = 0.72;
+  addAlignedLabel(catRow, summary.displayCategory, {
+    fontSize: smallFonts.labelFont,
+    weight: 'semibold',
+    colorHex: HEX.paperInk,
+    minimumScaleFactor: 0.72,
+  });
   catRow.addSpacer();
 
   widget.addSpacer();
@@ -1748,11 +1819,12 @@ function renderSmallWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
   pill.cornerRadius = 4;
   pill.setPadding(2, 6, 2, 6);
 
-  const catText = pill.addText(summary.displayCategory);
-  catText.font = uiFont(smallFonts.labelFont);
-  catText.textColor = col(HEX.black);
-  catText.lineLimit = 1;
-  catText.minimumScaleFactor = 0.7;
+  addAlignedLabel(pill, summary.displayCategory, {
+    fontSize: smallFonts.labelFont,
+    weight: 'regular',
+    colorHex: HEX.black,
+    minimumScaleFactor: 0.7,
+  });
 
   topRow.addSpacer();
 
@@ -1889,11 +1961,12 @@ function renderMediumCell(parent, item, { rowH, grid, theme }) {
   const isLcd = theme === 'lcd';
   const labelHex = isLcd ? HEX.lcdInk : (theme === 'paper' ? HEX.paperInk : HEX.black);
 
-  const labelText = cell.addText(item.label);
-  labelText.font = uiFont(grid.labelFont, 'medium');
-  labelText.textColor = col(labelHex);
-  labelText.lineLimit = 1;
-  labelText.minimumScaleFactor = 0.7;
+  addAlignedLabel(cell, item.label, {
+    fontSize: grid.labelFont,
+    weight: 'medium',
+    colorHex: labelHex,
+    minimumScaleFactor: 0.7,
+  });
 
   cell.addSpacer();
 
@@ -1980,11 +2053,12 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
         if (!item) {
           tile.addSpacer();
         } else {
-          const lb = tile.addText(item.label);
-          lb.font = uiFont(data.grid.labelFont, 'semibold');
-          lb.textColor = col(HEX.bentoInk);
-          lb.lineLimit = 1;
-          lb.minimumScaleFactor = 0.7;
+          addAlignedLabel(tile, item.label, {
+            fontSize: data.grid.labelFont,
+            weight: 'semibold',
+            colorHex: HEX.bentoInk,
+            minimumScaleFactor: 0.7,
+          });
 
           tile.addSpacer();
 
@@ -2480,6 +2554,7 @@ const exported = {
   formatYen,
   formatSignedYen,
   formatDiffYen,
+  splitLeadingEmoji,
 };
 
 if (typeof module !== 'undefined' && module.exports) {
