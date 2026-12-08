@@ -1,6 +1,6 @@
 # 小票记账本 (Receipt Like Ledger)
 
-个人/情侣自用的复古桌面风格记账本（Mac OS 8/9 Platinum Desktop 风格），支持多账本、账本间转账、标签聚合规则配置以及 iOS Scriptable 桌面小组件远程托管。后端基于 Cloudflare Pages Functions + D1 数据库。
+自用的复古桌面风格记账本（Mac OS 8/9 Platinum Desktop 风格），支持多账本、账本间转账、标签聚合规则配置以及 iOS Scriptable 桌面小组件远程托管。后端基于 Cloudflare Pages Functions + D1 数据库。
 
 ## 技术栈
 
