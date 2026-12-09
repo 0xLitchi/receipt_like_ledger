@@ -114,9 +114,31 @@ describe('scriptable-simulator', () => {
       expect(billCell?.size?.width).toBe(0);
       expect(billCell?.children.some((c) => c.kind === 'spacer' && c.length === null)).toBe(true);
 
-      if (theme === 'lcd' || theme === 'platinum') {
+      if (theme === 'platinum') {
         expect(res.small.widget.backgroundImage).not.toBeNull();
         expect(res.medium.widget.backgroundImage).not.toBeNull();
+      } else if (theme === 'lcd') {
+        // LCD 外壳采用原生渐变 + 四边等距留白，内框与内屏采用同心圆角栈（避免等比裁切导致弧度失真）
+        expect(res.small.widget.backgroundGradient).not.toBeNull();
+        expect(res.medium.widget.backgroundGradient).not.toBeNull();
+        expect(res.small.widget.padding).toEqual([9, 9, 9, 9]);
+        expect(res.medium.widget.padding).toEqual([9, 9, 9, 9]);
+        const smBezel = res.small.widget.children[0];
+        const mdBezel = res.medium.widget.children[0];
+        expect(smBezel?.kind).toBe('stack');
+        expect(mdBezel?.kind).toBe('stack');
+        if (smBezel?.kind === 'stack' && mdBezel?.kind === 'stack') {
+          expect(smBezel.cornerRadius).toBe(mdBezel.cornerRadius);
+          expect(Math.abs(smBezel.cornerRadius - (res.outerRadius - 9))).toBeLessThanOrEqual(1);
+          const smScreen = smBezel.children[0];
+          const mdScreen = mdBezel.children[0];
+          expect(smScreen?.kind === 'stack' && smScreen.backgroundImage !== null).toBe(true);
+          expect(mdScreen?.kind === 'stack' && mdScreen.backgroundImage !== null).toBe(true);
+          if (smScreen?.kind === 'stack' && mdScreen?.kind === 'stack') {
+            expect(smScreen.cornerRadius).toBe(smBezel.cornerRadius - 1.5);
+            expect(mdScreen.cornerRadius).toBe(mdBezel.cornerRadius - 1.5);
+          }
+        }
       }
     }
   });

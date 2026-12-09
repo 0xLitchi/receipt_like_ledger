@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.4.6 */
+/* LEDGER_WIDGET_MODULE v1.4.7 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 桌面小组件（Small 2×2 & Medium 4×2）
  *
@@ -23,7 +23,7 @@
  *     category=工资;type=INCOME;theme=paper
  */
 
-const WIDGET_VERSION = '1.4.6';
+const WIDGET_VERSION = '1.4.7';
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -99,22 +99,22 @@ const HEX = {
   paperInk: '#1c1917',
   paperInkSub: '#78716c',
   paperMuted: '#a8a29e',
-  // 方案 C：复古 LCD 掌机
-  lcdCaseTop: '#e7e5de',
-  lcdCaseBottom: '#d3d0c6',
-  lcdBevelHi: '#f3f1eb',
-  lcdBezel: '#59634c',
-  lcdShadow: '#a9b796',
-  lcdBg: '#c7d3b4',
-  lcdDot: '#b6c4a2',
-  lcdRule: '#8fa07b',
-  lcdDash: '#6f805d',
-  lcdInk: '#1b2814',
-  lcdInkSub: '#364528',
-  lcdPillBg: '#25331b',
-  lcdPillFg: '#d6e2c2',
-  lcdDiffUp: '#6e221b',
-  lcdDiffDown: '#1f4d28',
+  // 方案 C：复古 LCD 掌机（L1 · 轻盈豆绿 Soft Sage LCD）
+  lcdCaseTop: '#efede8',
+  lcdCaseBottom: '#dfdcd3',
+  lcdBevelHi: '#f8f7f3',
+  lcdBezel: '#7b876f',
+  lcdShadow: '#c5d1b4',
+  lcdBg: '#dce6cd',
+  lcdDot: '#cedbbf',
+  lcdRule: '#aebda0',
+  lcdDash: '#8fa080',
+  lcdInk: '#1d2b16',
+  lcdInkSub: '#435436',
+  lcdPillBg: '#2c3d22',
+  lcdPillFg: '#e3ecd6',
+  lcdDiffUp: '#8f3028',
+  lcdDiffDown: '#266134',
 };
 
 const VALID_TYPES = new Set(['ALL', 'EXPENSE', 'INCOME']);
@@ -1257,103 +1257,60 @@ function drawPlatinumWindowBg(metrics) {
 function getLcdShellMetrics(family = 'small') {
   const { w, h, smallSide } = getWidgetCanvasMetrics(family);
   const widgetRadius = getWidgetOuterRadius(smallSide);
-  const casingPad = 10;
+  const casingPad = 9;
+  const bezelWidth = 1.5;
   const lcdRadius = Math.max(8, widgetRadius - casingPad);
-  const innerPadY = family === 'medium' ? 8 : 10;
-  const innerPadX = 12;
+  const screenRadius = Math.max(4, lcdRadius - bezelWidth);
+  const innerPadY = family === 'medium' ? 8 : 9;
+  const innerPadX = 11;
 
   return {
     w,
     h,
     widgetRadius,
     casingPad,
+    bezelWidth,
     lcdRadius,
-    padTop: casingPad + innerPadY,
-    padLeft: casingPad + innerPadX,
-    padBottom: casingPad + innerPadY,
-    padRight: casingPad + innerPadX,
-    contentWidth: Math.max(40, w - (casingPad + innerPadX) * 2),
+    screenRadius,
+    innerPadY,
+    innerPadX,
+    padTop: casingPad + bezelWidth + innerPadY,
+    padLeft: casingPad + bezelWidth + innerPadX,
+    padBottom: casingPad + bezelWidth + innerPadY,
+    padRight: casingPad + bezelWidth + innerPadX,
+    contentWidth: Math.max(40, w - (casingPad + bezelWidth + innerPadX) * 2),
   };
 }
 
-function lerpHexColor(hexA, hexB, t) {
-  const clamp = Math.max(0, Math.min(1, t));
-  const a = parseInt(hexA.slice(1), 16);
-  const b = parseInt(hexB.slice(1), 16);
-  const ar = (a >> 16) & 255;
-  const ag = (a >> 8) & 255;
-  const ab = a & 255;
-  const br = (b >> 16) & 255;
-  const bg = (b >> 8) & 255;
-  const bb = b & 255;
-  const r = Math.round(ar + (br - ar) * clamp);
-  const g = Math.round(ag + (bg - ag) * clamp);
-  const bl = Math.round(ab + (bb - ab) * clamp);
-  return `#${((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1)}`;
-}
-
-function isInsideRoundedRect(x, y, rx, ry, rw, rh, radius) {
-  if (x < rx || x > rx + rw || y < ry || y > ry + rh) return false;
-  const r = Math.max(0, Math.min(radius, rw / 2, rh / 2));
-  const cx = x < rx + r ? rx + r : (x > rx + rw - r ? rx + rw - r : x);
-  const cy = y < ry + r ? ry + r : (y > ry + rh - r ? ry + rh - r : y);
-  const dx = x - cx;
-  const dy = y - cy;
-  return dx * dx + dy * dy <= r * r;
-}
-
-function drawLcdWindowBg(metrics) {
-  const { w, h, casingPad, lcdRadius } = metrics;
+/**
+ * 仅绘制 LCD 屏幕内部的微点阵底纹与顶部微内阴影（不含外框），
+ * 交由原生 WidgetStack.cornerRadius 按 iOS 连续圆角（Squircle）裁切，
+ * 避免 backgroundImage 等比铺满裁切导致左右外壳变窄或内外圆角弧度不一致。
+ */
+function drawLcdDotPattern(metrics) {
+  const { w, h, casingPad, bezelWidth } = metrics;
+  const sw = Math.max(40, Math.round(w - (casingPad + bezelWidth) * 2));
+  const sh = Math.max(40, Math.round(h - (casingPad + bezelWidth) * 2));
 
   const dc = new DrawContext();
-  dc.size = new Size(w, h);
+  dc.size = new Size(sw, sh);
   dc.opaque = true;
   dc.respectScreenScale = true;
 
-  // 哑光暖灰硬件外壳渐变
-  const bands = 16;
-  const bandH = Math.ceil(h / bands);
-  for (let i = 0; i < bands; i++) {
-    const t = i / (bands - 1);
-    dc.setFillColor(col(lerpHexColor(HEX.lcdCaseTop, HEX.lcdCaseBottom, t)));
-    dc.fillRect(new Rect(0, i * bandH, w, bandH + 1));
-  }
+  // 轻盈豆绿 LCD 主底色
+  dc.setFillColor(col(HEX.lcdBg));
+  dc.fillRect(new Rect(0, 0, sw, sh));
 
-  const innerW = w - casingPad * 2;
-  const innerH = h - casingPad * 2;
+  // 顶部与左侧极轻内凹阴影
+  dc.setFillColor(col(HEX.lcdShadow));
+  dc.fillRect(new Rect(0, 0, sw, 1.5));
+  dc.fillRect(new Rect(0, 0, 1, sh));
 
-  // 外壳内凹底部高光
-  fillRoundedRect(dc, casingPad, casingPad + 1, innerW, innerH, lcdRadius, HEX.lcdBevelHi);
-
-  // LCD 橄榄深灰边框
-  fillRoundedRect(dc, casingPad, casingPad, innerW, innerH, lcdRadius, HEX.lcdBezel);
-
-  // 屏幕内凹顶部/左侧阴影
-  fillRoundedRect(
-    dc,
-    casingPad + 1.5,
-    casingPad + 1.5,
-    innerW - 3,
-    innerH - 3,
-    Math.max(4, lcdRadius - 1.5),
-    HEX.lcdShadow
-  );
-
-  // 豆绿 LCD 屏幕主底色
-  const screenX = casingPad + 2.5;
-  const screenY = casingPad + 3;
-  const screenW = innerW - 4.5;
-  const screenH = innerH - 4.5;
-  const screenR = Math.max(4, lcdRadius - 2.5);
-  fillRoundedRect(dc, screenX, screenY, screenW, screenH, screenR, HEX.lcdBg);
-
-  // LCD 微点阵底纹（严格裁剪在屏幕圆角内）
+  // 4pt 间距 LCD 微点阵底纹
   dc.setFillColor(col(HEX.lcdDot));
-  for (let y = Math.ceil(screenY + 2); y < screenY + screenH - 2; y += 4) {
-    for (let x = Math.ceil(screenX + 2); x < screenX + screenW - 2; x += 4) {
-      if (isInsideRoundedRect(x, y, screenX + 1, screenY + 1, screenW - 2, screenH - 2, screenR - 1)) {
-        dc.fillRect(new Rect(x, y, 1, 1));
-      }
+  for (let y = 3; y < sh - 2; y += 4) {
+    for (let x = 3; x < sw - 2; x += 4) {
+      dc.fillRect(new Rect(x, y, 1, 1));
     }
   }
 
@@ -1386,11 +1343,32 @@ function createLcdWidgetShell(titleText, family = 'small') {
   const m = getLcdShellMetrics(shellFamily);
   const widget = new ListWidget();
   widget.backgroundColor = col(HEX.lcdCaseTop);
-  widget.backgroundImage = drawLcdWindowBg(m);
-  widget.setPadding(m.padTop, m.padLeft, m.padBottom, m.padRight);
+  if (typeof LinearGradient !== 'undefined') {
+    const grad = new LinearGradient();
+    grad.colors = [col(HEX.lcdCaseTop), col(HEX.lcdCaseBottom)];
+    grad.locations = [0, 1];
+    widget.backgroundGradient = grad;
+  }
+  // 四边严格等距外壳留白，配合原生 SwiftUI 连续圆角栈实现内外同心统一弧度
+  widget.setPadding(m.casingPad, m.casingPad, m.casingPad, m.casingPad);
+
+  // 内凹边框层（与桌面小组件外框同心连续圆角：widgetRadius - casingPad）
+  const bezel = widget.addStack();
+  bezel.layoutVertically();
+  bezel.backgroundColor = col(HEX.lcdBezel);
+  bezel.cornerRadius = m.lcdRadius;
+  bezel.setPadding(m.bezelWidth, m.bezelWidth, m.bezelWidth, m.bezelWidth);
+
+  // 轻盈豆绿 LCD 屏幕层（同心圆角：lcdRadius - bezelWidth）
+  const screen = bezel.addStack();
+  screen.layoutVertically();
+  screen.backgroundColor = col(HEX.lcdBg);
+  screen.backgroundImage = drawLcdDotPattern(m);
+  screen.cornerRadius = m.screenRadius;
+  screen.setPadding(m.innerPadY, m.innerPadX, m.innerPadY, m.innerPadX);
 
   // 顶部月份标题行（居中显示，不含多余装饰字样）
-  const headerRow = widget.addStack();
+  const headerRow = screen.addStack();
   headerRow.layoutHorizontally();
   headerRow.centerAlignContent();
   headerRow.addSpacer();
@@ -1404,16 +1382,16 @@ function createLcdWidgetShell(titleText, family = 'small') {
 
   headerRow.addSpacer();
 
-  widget.addSpacer(shellFamily === 'medium' ? 3 : 4);
+  screen.addSpacer(shellFamily === 'medium' ? 3 : 4);
 
-  const topRule = widget.addStack();
+  const topRule = screen.addStack();
   topRule.backgroundColor = col(HEX.lcdRule);
   topRule.size = new Size(0, 1);
   topRule.addSpacer();
 
-  widget.addSpacer(shellFamily === 'medium' ? 4 : 6);
+  screen.addSpacer(shellFamily === 'medium' ? 4 : 6);
 
-  return { widget, body: widget, metrics: m };
+  return { widget, body: screen, metrics: m };
 }
 
 function createPlatinumWidgetShell(titleText, family = 'small') {
@@ -2221,6 +2199,11 @@ function renderMediumWidget({
     const rowCount = data.grid.rows;
     const rowH = Math.max(17, Math.floor((tableH - (rowCount - 1)) / rowCount));
 
+    if (isLcd) {
+      // 弹性上下留白，确保 LCD 内屏栈在所有机型及大图标模式下均严格撑满高度，四边外壳等宽
+      body.addSpacer();
+    }
+
     for (let r = 0; r < rowCount; r++) {
       if (r > 0) {
         const hLine = body.addStack();
@@ -2242,6 +2225,10 @@ function renderMediumWidget({
       vLine.size = new Size(1, rowH);
 
       renderMediumCell(rowStack, rightItem, { rowH, grid: data.grid, theme });
+    }
+
+    if (isLcd) {
+      body.addSpacer();
     }
   }
 

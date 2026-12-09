@@ -128,6 +128,11 @@ export interface SimImage {
   height: number;
 }
 
+export interface SimLinearGradient {
+  colors: SimColor[];
+  locations: number[];
+}
+
 export interface SimSpacerNode {
   kind: 'spacer';
   length: number | null;
@@ -158,6 +163,8 @@ export interface SimStackNode {
   padding: [number, number, number, number];
   size: SimSize | null;
   backgroundColor: SimColor | null;
+  backgroundGradient: SimLinearGradient | null;
+  backgroundImage: SimImage | null;
   borderColor: SimColor | null;
   borderWidth: number;
   cornerRadius: number;
@@ -169,6 +176,7 @@ export type SimWidgetNode = SimStackNode | SimTextNode | SimImageNode | SimSpace
 export interface SimListWidget {
   kind: 'widget';
   backgroundColor: SimColor | null;
+  backgroundGradient: SimLinearGradient | null;
   backgroundImage: SimImage | null;
   padding: [number, number, number, number];
   url: string | null;
@@ -193,6 +201,11 @@ class SandboxColor implements SimColor {
     this.hex = String(hex || '#000000');
     this.alpha = typeof alpha === 'number' ? alpha : 1;
   }
+}
+
+class SandboxLinearGradient implements SimLinearGradient {
+  colors: SimColor[] = [];
+  locations: number[] = [];
 }
 
 class SandboxFont implements SimFont {
@@ -447,6 +460,8 @@ class SandboxStack implements SimStackNode {
   padding: [number, number, number, number] = [0, 0, 0, 0];
   size: SimSize | null = null;
   backgroundColor: SimColor | null = null;
+  backgroundGradient: SimLinearGradient | null = null;
+  backgroundImage: SimImage | null = null;
   borderColor: SimColor | null = null;
   borderWidth = 0;
   cornerRadius = 0;
@@ -498,6 +513,7 @@ class SandboxStack implements SimStackNode {
 class SandboxListWidget implements SimListWidget {
   readonly kind = 'widget' as const;
   backgroundColor: SimColor | null = null;
+  backgroundGradient: SimLinearGradient | null = null;
   backgroundImage: SimImage | null = null;
   padding: [number, number, number, number] = [12, 12, 12, 12];
   url: string | null = null;
@@ -625,6 +641,7 @@ function loadWidgetModuleForPreset(preset: ScriptableDevicePreset): LoadedLedger
     'exports',
     'ListWidget',
     'Color',
+    'LinearGradient',
     'Font',
     'Size',
     'Rect',
@@ -639,6 +656,7 @@ function loadWidgetModuleForPreset(preset: ScriptableDevicePreset): LoadedLedger
     moduleObj.exports,
     SandboxListWidget,
     SandboxColor,
+    SandboxLinearGradient,
     SandboxFont,
     SandboxSize,
     SandboxRect,

@@ -3,12 +3,25 @@ import {
   colorToCss,
   type SimFont,
   type SimImageNode,
+  type SimLinearGradient,
   type SimListWidget,
   type SimSpacerNode,
   type SimStackNode,
   type SimTextNode,
   type SimWidgetNode,
 } from './scriptable-simulator';
+
+function gradientToCss(grad: SimLinearGradient | null | undefined): string | undefined {
+  if (!grad || !Array.isArray(grad.colors) || grad.colors.length === 0) return undefined;
+  const stops = grad.colors.map((c, idx) => {
+    const loc =
+      Array.isArray(grad.locations) && typeof grad.locations[idx] === 'number'
+        ? ` ${(grad.locations[idx] * 100).toFixed(1)}%`
+        : '';
+    return `${colorToCss(c)}${loc}`;
+  });
+  return `linear-gradient(180deg, ${stops.join(', ')})`;
+}
 
 function expandsHorizontally(node: SimWidgetNode, parentLayout: 'horizontal' | 'vertical'): boolean {
   if (node.kind === 'spacer') {
@@ -189,6 +202,11 @@ function renderStack(
     paddingBottom: node.padding[2],
     paddingRight: node.padding[3],
     backgroundColor: node.backgroundColor ? colorToCss(node.backgroundColor) : undefined,
+    backgroundImage: node.backgroundImage?.dataUrl
+      ? `url(${node.backgroundImage.dataUrl})`
+      : gradientToCss(node.backgroundGradient),
+    backgroundSize: node.backgroundImage?.dataUrl ? '100% 100%' : undefined,
+    backgroundRepeat: node.backgroundImage?.dataUrl ? 'no-repeat' : undefined,
     border:
       node.borderWidth > 0 && node.borderColor
         ? `${node.borderWidth}px solid ${colorToCss(node.borderColor)}`
@@ -279,7 +297,7 @@ export const ScriptableWidgetPreview: React.FC<ScriptableWidgetPreviewProps> = (
     backgroundColor: widget.backgroundColor ? colorToCss(widget.backgroundColor) : '#ffffff',
     backgroundImage: widget.backgroundImage?.dataUrl
       ? `url(${widget.backgroundImage.dataUrl})`
-      : undefined,
+      : gradientToCss(widget.backgroundGradient),
     backgroundSize: widget.backgroundImage?.dataUrl ? '100% 100%' : undefined,
     backgroundRepeat: 'no-repeat',
     display: 'flex',

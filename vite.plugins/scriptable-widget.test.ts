@@ -38,7 +38,11 @@ interface LcdShellMetrics {
   h: number;
   widgetRadius: number;
   casingPad: number;
+  bezelWidth: number;
   lcdRadius: number;
+  screenRadius: number;
+  innerPadY: number;
+  innerPadX: number;
   padTop: number;
   padLeft: number;
   padBottom: number;
@@ -371,6 +375,8 @@ describe('scriptable-widget/ledger_widget.js', () => {
       font?: MockFont;
       textAlign?: string;
       alignContent?: string;
+      backgroundColor?: MockColor;
+      backgroundImage?: unknown;
       cornerRadius?: number;
       padding?: number[];
       size?: MockSize;
@@ -546,9 +552,10 @@ describe('scriptable-widget/ledger_widget.js', () => {
       expect(freshWidget.parseWidgetParameter('theme=platinum', { theme: 'lcd' }).theme).toBe('platinum');
       expect(freshWidget.normalizeWidgetTheme('C')).toBe('lcd');
 
-      // Scheme C (LCD) rendering: concentric LCD bezel, centered month, NO LEDGER·LCD text
+      // Scheme C (LCD · L1 Soft Sage) rendering: native concentric bezel + screen stacks, centered month, NO LEDGER·LCD text
       const lcdMetrics = freshWidget.getLcdShellMetrics('small');
       expect(lcdMetrics.lcdRadius).toBe(lcdMetrics.widgetRadius - lcdMetrics.casingPad);
+      expect(lcdMetrics.screenRadius).toBe(lcdMetrics.lcdRadius - lcdMetrics.bezelWidth);
 
       const lcdRendered = freshWidget.renderWidgetByFamily('small', {
         summary: {
@@ -566,6 +573,19 @@ describe('scriptable-widget/ledger_widget.js', () => {
         cfg: { refreshMinutes: 30, theme: 'lcd' },
         meta: {},
       }) as MockListWidget;
+
+      // 外壳四边严格等宽，内框与内屏同心圆角（L1 轻盈豆绿 #dce6cd）
+      expect(lcdRendered.padding).toEqual([
+        lcdMetrics.casingPad,
+        lcdMetrics.casingPad,
+        lcdMetrics.casingPad,
+        lcdMetrics.casingPad,
+      ]);
+      const lcdBezel = lcdRendered.root.children![0];
+      expect(lcdBezel.cornerRadius).toBe(lcdMetrics.lcdRadius);
+      const lcdScreen = lcdBezel.children![0];
+      expect(lcdScreen.cornerRadius).toBe(lcdMetrics.screenRadius);
+      expect(lcdScreen.backgroundColor?.hex).toBe('#dce6cd');
 
       const lcdTexts: MockNode[] = [];
       const walkLcd = (n: MockNode) => {
