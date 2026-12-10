@@ -569,6 +569,9 @@ describe('scriptable-widget/ledger_widget.js', () => {
         meta: {},
       }) as MockListWidget;
       expect(lcdRendered.backgroundColor?.hex).toBe('#efede8');
+      const refreshDeltaMs = (lcdRendered.refreshAfterDate?.getTime() ?? 0) - Date.now();
+      expect(refreshDeltaMs).toBeGreaterThanOrEqual(59 * 60 * 1000);
+      expect(refreshDeltaMs).toBeLessThanOrEqual(61 * 60 * 1000);
 
       const lcdTexts: MockNode[] = [];
       const walkLcd = (n: MockNode) => {

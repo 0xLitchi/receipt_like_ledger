@@ -2,7 +2,7 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-gray; icon-glyph: receipt;
 
-/* LEDGER_WIDGET_MODULE v1.4.8 */
+/* LEDGER_WIDGET_MODULE v1.4.9 */
 /**
  * 小票记账本 (Receipt Like Ledger) — iOS Scriptable 桌面小组件（Small 2×2 & Medium 4×2）
  *
@@ -23,7 +23,9 @@
  *     category=工资;type=INCOME;theme=paper
  */
 
-const WIDGET_VERSION = '1.4.8';
+const WIDGET_VERSION = '1.4.9';
+const FIXED_REFRESH_MINUTES = 60;
+const FIXED_REFRESH_MS = FIXED_REFRESH_MINUTES * 60 * 1000;
 
 const DEFAULT_CONFIG = {
   // Cloudflare Pages 部署地址（支持直接粘贴带 ?token= 的访问链接）
@@ -53,8 +55,8 @@ const DEFAULT_CONFIG = {
   // 字体方案 2：中文默认走 iOS 系统苹方（留空即可），数字/金额默认使用 iOS 原生 DINAlternate-Bold
   fontUi: '',
   fontMono: 'DINAlternate-Bold',
-  // 建议系统刷新间隔（分钟）
-  refreshMinutes: 30,
+  // 固定系统刷新间隔（分钟）
+  refreshMinutes: FIXED_REFRESH_MINUTES,
   // 请求超时时间（秒）
   requestTimeoutSeconds: 10,
   // 未配置 baseUrl 时展示演示数据，方便直接预览
@@ -1470,7 +1472,7 @@ function createPlatinumWidgetShell(titleText, family = 'small') {
 /**
  * 小号组件（2×2，方案 C：复古 LCD 掌机风格）
  */
-function renderSmallLcdWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
+function renderSmallLcdWidget({ summary, widgetConfig = null, meta = {} }) {
   const smallFonts = resolveSmallFontSpec(widgetConfig);
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const { widget, body, metrics } = createLcdWidgetShell(
@@ -1557,8 +1559,7 @@ function renderSmallLcdWidget({ summary, cfg, widgetConfig = null, meta = {} }) 
     diffText.textColor = col(HEX.lcdInkSub);
   }
 
-  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
-  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+  widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
 
   return widget;
 }
@@ -1566,7 +1567,7 @@ function renderSmallLcdWidget({ summary, cfg, widgetConfig = null, meta = {} }) 
 /**
  * 小号组件（2×2，方案 2：轻灰便当卡片 Soft Bento）
  */
-function renderSmallBentoWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
+function renderSmallBentoWidget({ summary, widgetConfig = null, meta = {} }) {
   const smallFonts = resolveSmallFontSpec(widgetConfig);
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const { smallSide } = getWidgetCanvasMetrics('small');
@@ -1662,15 +1663,14 @@ function renderSmallBentoWidget({ summary, cfg, widgetConfig = null, meta = {} }
   else if (summary.diff < 0) diffText.textColor = col(HEX.expense);
   else diffText.textColor = col(HEX.bentoInkSub);
 
-  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
-  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+  widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
   return widget;
 }
 
 /**
  * 小号组件（2×2，方案 3：暖纸极简账本 Warm Paper）
  */
-function renderSmallPaperWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
+function renderSmallPaperWidget({ summary, widgetConfig = null, meta = {} }) {
   const smallFonts = resolveSmallFontSpec(widgetConfig);
   const titleSuffix = meta.isMock ? ' DEMO' : (meta.fromCache ? '*' : '');
   const { w } = getWidgetCanvasMetrics('small');
@@ -1780,8 +1780,7 @@ function renderSmallPaperWidget({ summary, cfg, widgetConfig = null, meta = {} }
   else if (summary.diff < 0) diffText.textColor = col(HEX.expense);
   else diffText.textColor = col(HEX.paperInkSub);
 
-  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
-  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+  widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
   return widget;
 }
 
@@ -1892,8 +1891,7 @@ function renderSmallWidget({ summary, cfg, widgetConfig = null, meta = {} }) {
     diffText.textColor = col(HEX.g800);
   }
 
-  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
-  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+  widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
 
   return widget;
 }
@@ -1939,8 +1937,7 @@ function renderPlaceholderWidget(family, label, { summary, cfg, widgetConfig = n
   hint.textColor = col(isLcd ? HEX.lcdInkSub : HEX.g700);
   hint.lineLimit = 2;
 
-  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
-  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+  widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
   return widget;
 }
 
@@ -1991,7 +1988,7 @@ function renderMediumCell(parent, item, { rowH, grid, theme }) {
 /**
  * 中号组件（4×2，方案 2：轻灰便当卡片 Soft Bento · D3 极简顶栏 + 雾感浅色小字金额）
  */
-function renderMediumBentoWidget({ data, cfg, titleText }) {
+function renderMediumBentoWidget({ data, titleText }) {
   const { h } = getWidgetCanvasMetrics('medium');
   const pad = 9;
   const widget = new ListWidget();
@@ -2075,15 +2072,14 @@ function renderMediumBentoWidget({ data, cfg, titleText }) {
     }
   }
 
-  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
-  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+  widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
   return widget;
 }
 
 /**
  * 中号组件（4×2，方案 3：暖纸极简账本 Warm Paper · D3 极简居中顶栏 + 雾感浅色小字金额）
  */
-function renderMediumPaperWidget({ data, cfg, titleText }) {
+function renderMediumPaperWidget({ data, titleText }) {
   const { h } = getWidgetCanvasMetrics('medium');
   const padX = 14;
   const padY = 11;
@@ -2151,8 +2147,7 @@ function renderMediumPaperWidget({ data, cfg, titleText }) {
     }
   }
 
-  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
-  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+  widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
   return widget;
 }
 
@@ -2245,8 +2240,7 @@ function renderMediumWidget({
     }
   }
 
-  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
-  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+  widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
   return widget;
 }
 
@@ -2261,7 +2255,7 @@ function renderExtraLargeWidget(ctx) {
 }
 
 /** 锁屏组件（Accessory）预留入口 — 后续扩展可直接替换此函数实现 */
-function renderAccessoryWidget(family, { summary, cfg }) {
+function renderAccessoryWidget(family, { summary }) {
   const widget = new ListWidget();
 
   const signedAmount = formatSignedYen(summary.currentTotal, summary.kind);
@@ -2277,8 +2271,7 @@ function renderAccessoryWidget(family, { summary, cfg }) {
     val.minimumScaleFactor = 0.6;
   }
 
-  const refreshMs = Math.max(5, Number(cfg.refreshMinutes) || 30) * 60 * 1000;
-  widget.refreshAfterDate = new Date(Date.now() + refreshMs);
+  widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
   return widget;
 }
 
@@ -2338,7 +2331,7 @@ function renderStatusWidget(titleText, heading, message, family = 'small', theme
     msgText.minimumScaleFactor = 0.75;
 
     card.addSpacer();
-    widget.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
+    widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
     return widget;
   }
 
@@ -2371,7 +2364,7 @@ function renderStatusWidget(titleText, heading, message, family = 'small', theme
 
   body.addSpacer();
 
-  widget.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
+  widget.refreshAfterDate = new Date(Date.now() + FIXED_REFRESH_MS);
   return widget;
 }
 

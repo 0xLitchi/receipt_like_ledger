@@ -22,7 +22,7 @@
  *       category=工资;type=INCOME
  */
 
-const LOADER_VERSION = '1.2.0';
+const LOADER_VERSION = '1.2.1';
 const MODULE_SIGNATURE = 'LEDGER_WIDGET_MODULE';
 
 // 必填：你的 Cloudflare Pages 部署地址，例如 'https://your-ledger.pages.dev'
@@ -203,7 +203,7 @@ async function presentFallbackError(title, message) {
 
   box.addSpacer();
 
-  widget.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
+  widget.refreshAfterDate = new Date(Date.now() + 60 * 60 * 1000);
 
   if (config.runsInWidget) {
     Script.setWidget(widget);
